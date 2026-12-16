@@ -76,7 +76,7 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
 
 ```powershell
 # 1. Récupère le dossier du bot (clone git ou copie du dossier)
-cd tog-sanctuary-bot
+cd E:\Bot\TOG
 
 # 2. Installe les dépendances Python
 pip install -r requirements.txt
@@ -232,7 +232,7 @@ l'état courant (position, cases vertes/brunes, compteurs).
 ## Fichiers et dossiers
 
 ```
-tog-sanctuary-bot/
+E:\Bot\TOG\
 ├─ Lancer_Bot_Sanctuaire.bat   Raccourci de lancement (lance tog_gui.py avec pythonw)
 ├─ tog_gui.py                  Interface graphique (tkinter) + relance UAC
 ├─ togbot2.py                  Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
