@@ -58,6 +58,13 @@ class TowerBot:
         self._last_click = 0.0
         self._prev = None
         self._last_diff_log = 0.0
+        self._last_dbg = 0.0
+        # politique « clic = flip » (voir play_step)
+        self.target_x = None
+        self.last_cx = None
+        self.last_cy = None
+        self.vx = 0.0
+        self._last_flip = 0.0
 
     # ---------------------------------------------------------------- base
     def log(self, msg: str):
@@ -145,18 +152,96 @@ class TowerBot:
             return "playing", None
         return "unknown", None
 
-    def play_step(self, img):
-        """Un pas de jeu. Politique souris : A VALIDER par calibration.
+    # --------------------------------------------------------------- jeu
+    def detect_platforms(self, img):
+        """Plateformes = dalles claires desaturees (V>110, S<70), forme large/plate.
+        Retourne [(centre_x, centre_y, largeur), ...]."""
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        gray = cv2.inRange(hsv, (0, 0, 110), (180, 70, 255))     # dalles grises
+        tan = cv2.inRange(hsv, (10, 60, 90), (35, 200, 230))     # dalles bois (tan)
+        m = cv2.bitwise_or(gray, tan)
+        m[:160, :] = 0          # HUD du haut
+        m[900:, :] = 0          # sol / HUD du bas
+        n, _lab, st, cent = cv2.connectedComponentsWithStats(m, 8)
+        out = []
+        for i in range(1, n):
+            x, y, w, h, area = st[i]
+            if 35 <= w <= 170 and 10 <= h <= 34 and area > 0.5 * w * h:
+                out.append((float(cent[i][0]), float(y + h // 2), float(w)))
+        return out
 
-        Pour l'instant (squelette safe) : aucune entree, on loggue seulement le
-        diff entre frames pour observer le rythme du jeu.
+    def detect_char(self, img):
+        """Personnage = blob rouge/orange DANS le champ de jeu (hors HUD/UI).
+        Retourne (x, y, aire) ou None. On privilegie le blob le plus proche de la
+        derniere position connue (continuite temporelle) pour ne pas verrouiller
+        un objet rouge statique (banniere, portrait, decor)."""
+        h, w = img.shape[:2]
+        y0, y1 = 170, 880
+        x0 = 20
+        sub = img[y0:y1, x0:w - 20]
+        b = sub[:, :, 0].astype(np.int16)
+        g = sub[:, :, 1].astype(np.int16)
+        r = sub[:, :, 2].astype(np.int16)
+        m = (((r > 110) & (r - g > 45) & (r - b > 45)).astype(np.uint8)) * 255
+        n, _l, st, cent = cv2.connectedComponentsWithStats(m, 8)
+        cands = []
+        for i in range(1, n):
+            x, y, ww, hh, area = st[i]
+            if 150 <= area <= 4000 and 15 <= ww <= 90 and 20 <= hh <= 110:
+                cands.append((x0 + cent[i][0], y0 + cent[i][1], int(area)))
+        if not cands:
+            return None
+        if self.last_cx is not None and self.last_cy is not None:
+            near = [c for c in cands
+                    if abs(c[0] - self.last_cx) < 140 and abs(c[1] - self.last_cy) < 220]
+            if near:
+                near.sort(key=lambda c: abs(c[0] - self.last_cx) + abs(c[1] - self.last_cy))
+                return (round(near[0][0]), round(near[0][1]), near[0][2])
+        cands.sort(key=lambda c: -c[2])
+        return (round(cands[0][0]), round(cands[0][1]), cands[0][2])
+
+    def play_step(self, img):
+        """Un pas de jeu : politique « clic = inversion de direction ».
+
+        Calibration (2026-12-16, info utilisateur) : le personnage se deplace
+        horizontalement dans un sens ; CHAQUE clic inverse sa direction. Le bot
+        suit le personnage (blob rouge), choisit la plateforme la plus proche
+        au-dessus de lui et clic quand il s'eloigne d'elle (ou vers un mur).
         """
-        if self._prev is not None:
-            d = float(np.abs(img.astype(np.int16) - self._prev.astype(np.int16)).mean())
-            now = time.time()
-            if now - self._last_diff_log > 2.0:
-                self._last_diff_log = now
-                self.log(f"  jeu: diff frame moyenne={d:.1f}")
+        if self.no_input:
+            plats = self.detect_platforms(img)
+            if time.time() - self._last_diff_log > 2.0:
+                self._last_diff_log = time.time()
+                self.log(f"  [no-input] plateformes detectees={len(plats)}")
+            return
+        char = self.detect_char(img)
+        fresh = char is not None
+        if char:
+            if self.last_cx is not None and abs(char[0] - self.last_cx) <= 150:
+                self.vx = 0.6 * self.vx + 0.4 * (char[0] - self.last_cx)  # sinon = saut de detection
+            self.last_cx, self.last_cy = char[0], char[1]
+        x, y = self.last_cx, self.last_cy
+        cy = y if y is not None else 540
+        plats = self.detect_platforms(img)
+        if x is not None:
+            cands = [(abs(cx - x), cx) for cx, py, w in plats if cy - 300 <= py <= cy - 20]
+            if cands:
+                cands.sort()
+                self.target_x = min(max(cands[0][1], 40), img.shape[1] - 40)
+        # on ne flippe QUE sur une detection fraiche (pas de donnee perimee)
+        if fresh and x is not None and self.target_x is not None:
+            dx_t = self.target_x - x
+            away = (dx_t < 0 and self.vx > 2.0) or (dx_t > 0 and self.vx < -2.0)
+            wall = (x < 45 and self.vx < 0) or (x > img.shape[1] - 45 and self.vx > 0)
+            if ((away and abs(dx_t) > 40) or wall) and time.time() - self._last_flip > 0.6:
+                self._last_flip = time.time()
+                self.io.click(img.shape[1] // 2, 700)
+                self.log(f"  flip @x={x:.0f} vx={self.vx:+.1f} cible={self.target_x:.0f}")
+        if time.time() - self._last_dbg > 0.8:
+            self._last_dbg = time.time()
+            tgt = "-" if self.target_x is None else f"{self.target_x:.0f}"
+            per = "-" if x is None else f"({x:.0f},{cy})"
+            self.log(f"  dbg plats={len(plats)} cible={tgt} perso={per} vx={self.vx:+.1f}")
         self._prev = img.copy()
 
     # ----------------------------------------------------------------- loop
@@ -200,7 +285,7 @@ class TowerBot:
             elif phase == "playing":
                 self.note = "En jeu"
                 self.play_step(img)
-                time.sleep(0.25)
+                time.sleep(0.12)
             else:
                 self.note = "Ecran inconnu (templates manquants ?)"
                 time.sleep(2.0)

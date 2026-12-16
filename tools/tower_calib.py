@@ -41,7 +41,7 @@ def imread_u(p: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["shot", "phase", "crop", "mouse", "click", "clickxy"])
+    ap.add_argument("cmd", choices=["shot", "phase", "crop", "mouse", "click", "clickxy", "down", "up"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     CALIB_DIR.mkdir(parents=True, exist_ok=True)
@@ -98,10 +98,14 @@ def main():
     if a.cmd == "mouse":
         x = int(a.args[0])
         y = int(a.args[1]) if len(a.args) > 1 else 600
-        b._ensure_focus()
-        import pyautogui
         _, ox, oy, _, _ = client_origin()
-        pyautogui.moveTo(int(ox + x), int(oy + y), duration=0.15)
+        if tb.ADMIN:
+            b._ensure_focus()
+            import pyautogui
+            pyautogui.moveTo(int(ox + x), int(oy + y), duration=0.15)
+        else:
+            from admin_client import send  # via l'agent eleve (meme principe que click)
+            send({"cmd": "move", "x": int(ox + x), "y": int(oy + y), "duration": 0.15})
         print(f"OK souris client -> ({x},{y})")
         return 0
 
@@ -109,17 +113,25 @@ def main():
         name = a.args[0]
         p = TPL_DIR / f"{name}.png"
         t = cv2.cvtColor(imread_u(p), cv2.COLOR_BGR2GRAY)
-        img = capture()
-        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         best = (-1.0, 0, 0)
-        for s in (0.9, 1.0, 1.1):
-            tw, th = int(t.shape[1] * s), int(t.shape[0] * s)
-            if tw < 8 or th < 8 or tw > g.shape[1] or th > g.shape[0]:
+        for _ in range(6):  # retry : la capture peut tomber sur le bureau securise UAC
+            img = capture()
+            if img is None:
+                time.sleep(0.7)
                 continue
-            res = cv2.matchTemplate(g, cv2.resize(t, (tw, th)), cv2.TM_CCOEFF_NORMED)
-            _, mx, _, ml = cv2.minMaxLoc(res)
-            if mx > best[0]:
-                best = (float(mx), ml[0] + tw // 2, ml[1] + th // 2)
+            g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            best = (-1.0, 0, 0)
+            for s in (0.9, 1.0, 1.1):
+                tw, th = int(t.shape[1] * s), int(t.shape[0] * s)
+                if tw < 8 or th < 8 or tw > g.shape[1] or th > g.shape[0]:
+                    continue
+                res = cv2.matchTemplate(g, cv2.resize(t, (tw, th)), cv2.TM_CCOEFF_NORMED)
+                _, mx, _, ml = cv2.minMaxLoc(res)
+                if mx > best[0]:
+                    best = (float(mx), ml[0] + tw // 2, ml[1] + th // 2)
+            if best[0] >= 0.70:
+                break
+            time.sleep(0.7)
         print(f"score {name} = {best[0]:.3f} @({best[1]},{best[2]})")
         if best[0] >= 0.70:
             b.click(best[1], best[2])
@@ -132,6 +144,27 @@ def main():
         x, y = int(a.args[0]), int(a.args[1])
         b.click(x, y)
         print(f"OK clic @({x},{y})")
+        return 0
+
+    if a.cmd in ("down", "up"):
+        # mantient / relache le bouton souris (test politique « glisser »)
+        x = int(a.args[0]) if a.args else -1
+        y = int(a.args[1]) if len(a.args) > 1 else 600
+        _, ox, oy, _, _ = client_origin()
+        if tb.ADMIN:
+            import pyautogui
+            if x >= 0:
+                pyautogui.moveTo(int(ox + x), int(oy + y), duration=0.1)
+            if a.cmd == "down":
+                pyautogui.mouseDown()
+            else:
+                pyautogui.mouseUp()
+        else:
+            from admin_client import send
+            if x >= 0:
+                send({"cmd": "move", "x": int(ox + x), "y": int(oy + y), "duration": 0.1})
+            send({"cmd": "mousedown" if a.cmd == "down" else "mouseup"})
+        print(f"OK {a.cmd} @({x},{y})")
         return 0
 
     return 1
