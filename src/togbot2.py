@@ -21,8 +21,8 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(ROOT / "tools"))
 
-import togbot as tb  # noqa: E402
-from togbot import Bot, REF  # noqa: E402
+import togbase as tb  # noqa: E402
+from togbase import Bot, REF  # noqa: E402
 
 GW, GH = 24, 54
 _jm = json.loads((REF / "sanctuary_textassets" / "fd74c42e74501d33253a68a3c81515fd__Sanctuary_Map_Client_01.bin").read_text(encoding="utf-8-sig"))

@@ -10,7 +10,7 @@ Bot Python Windows (GUI tkinter) qui automatise le mode Sanctuaire : carte fixe 
 - `src/togbot2.py` : logique du bot — `BOSS = (4, 5)` (toujours en dernier), `TARGETS` = 420 cases
   herbes (`refs/sanctuary_scenes_bycell.json`), `find_path()` = BFS, `move_verified()`,
   `refill_tout()`, `run2()` (boucle principale, option `--force`).
-- `src/togbot.py` : socle — capture de la fenêtre `tog.exe` (558×992), templates (`refs/templates/`),
+- `src/togbase.py` : socle — capture de la fenêtre `tog.exe` (558×992), templates (`refs/templates/`),
   OCR RapidOCR, lecture du HUD, `resolve_combat()`, `handle_unknown()`.
 - `tools/` : `tog_state.py` (capture/OCR/HUD), `capture_window.py`, `focus_window.py`,
   `admin_agent.py`/`admin_client.py` (agent élevé optionnel), `bot_status.py`.
@@ -31,7 +31,7 @@ Bot Python Windows (GUI tkinter) qui automatise le mode Sanctuaire : carte fixe 
 ## Vérifications
 
 ```powershell
-python -c "import ast; [ast.parse(open(f,encoding='utf-8').read()) for f in ('src/togbot.py','src/togbot2.py','src/tog_gui.py')]"
+python -c "import ast; [ast.parse(open(f,encoding='utf-8').read()) for f in ('src/togbase.py','src/togbot2.py','src/tog_gui.py')]"
 python src/togbot2.py --selftest     # doit afficher: grass sets D1/D2/D3 = 420, union 420, walkable 746
 python tools/bot_status.py       # résumé de l'état courant + dernières lignes utiles du log
 ```

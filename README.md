@@ -63,7 +63,7 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
   combat), avec les conditions suivantes :
   - fenêtre du jeu en **558 × 992** (zone cliente, réglage par défaut) et **mise à l'échelle
     Windows à 100 %** (les coordonnées et les templates sont calibrés pour cette taille) ;
-  - clavier **AZERTY** (touches ZQSD). Sur un autre clavier, adapte `KEYS` dans `src/togbot.py` ;
+  - clavier **AZERTY** (touches ZQSD). Sur un autre clavier, adapte `KEYS` dans `src/togbase.py` ;
   - une **résolution d'écran** suffisante pour afficher la fenêtre du jeu et celle du bot.
 - **Droits administrateur** : la fenêtre du bot se relance d'elle-même en administrateur
   (accepte l'invite **UAC**) pour pouvoir envoyer les clics et les touches au jeu.
@@ -239,7 +239,7 @@ E:\Bot\TOG\
 ├─ src/                        Code du bot
 │  ├─ tog_gui.py               Interface graphique (tkinter) + relance UAC
 │  ├─ togbot2.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
-│  ├─ togbot.py                Socle : capture/OCR HUD, templates, résolution des combats/popups
+│  ├─ togbase.py               Socle : capture/OCR HUD, templates, résolution des combats/popups
 │  └─ requirements.txt         Dépendances Python
 ├─ refs/
 │  ├─ templates/*.png          Templates d'interface (boutons, popups, titres…)
@@ -287,14 +287,14 @@ captures d'écran).
 
 **Utilisation sans droits admin (optionnel, développé pour le débogage)** : lance
 `tools/admin_agent.py` en administrateur (il crée `refs/admin_token.txt` et
-`refs/admin_agent_ready.txt`, port 50557) ; `src/togbot.py` bascule alors automatiquement sur
+`refs/admin_agent_ready.txt`, port 50557) ; `src/togbase.py` bascule alors automatiquement sur
 cet agent élevé quand il n'est pas admin. Pour un usage normal, l'interface graphique se
 relance d'elle-même en admin, rien d'autre n'est à faire.
 
-**Réglages utiles** (dans `src/togbot.py` / `src/togbot2.py`) :
+**Réglages utiles** (dans `src/togbase.py` / `src/togbot2.py`) :
 - `SETTLE` (0,80 s) : temps d'attente après un appui clavier avant de lire le HUD ;
 - `THR` (0,70) : seuil de correspondance des templates ;
-- `SLEEP`/pauses dans `refs` : voir les constantes en tête de `src/togbot.py`.
+- `SLEEP`/pauses dans `refs` : voir les constantes en tête de `src/togbase.py`.
 
 ---
 
