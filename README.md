@@ -26,10 +26,9 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
 6. [Comment le bot travaille pendant un run](#comment-le-bot-travaille-pendant-un-run)
 7. [Fin de run, arrêt et reprise](#fin-de-run-arrêt-et-reprise)
 8. [Options en ligne de commande](#options-en-ligne-de-commande)
-9. [Fichiers et dossiers](#fichiers-et-dossiers)
-10. [Dépannage](#dépannage)
-11. [Détails techniques (carte, itinéraire, distance)](#détails-techniques-carte-itinéraire-distance)
-12. [Régénérer les données de carte (développeurs)](#régénérer-les-données-de-carte-développeurs)
+9. [Dépannage](#dépannage)
+10. [Détails techniques (carte, itinéraire, distance)](#détails-techniques-carte-itinéraire-distance)
+11. [Licence](#licence)
 
 ---
 
@@ -75,8 +74,9 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
 ## Installation
 
 ```powershell
-# 1. Récupère le dossier du bot (clone git ou copie du dossier)
-cd E:\Bot\TOG
+# 1. Récupère le dépôt
+git clone https://github.com/Sygfrid/tog-bot.git
+cd tog-bot
 
 # 2. Installe les dépendances Python
 pip install -r src/requirements.txt
@@ -299,5 +299,13 @@ relance d'elle-même en admin, rien d'autre n'est à faire.
 
 ---
 
-*Projet personnel — partagé tel quel, sans garantie. Vérifie la licence avant diffusion
-publique.*
+## Licence
+
+- **Code** : distribué sous licence **MIT** (voir le fichier [LICENSE](LICENSE)) —
+  tu peux l'utiliser, le modifier et le redistribuer en conservant le crédit.
+- **Assets du jeu** : les templates (`refs/templates/*.png`) et les données de carte
+  extraites du client (`refs/sanctuary_textassets/…`, `refs/sanctuary_scenes_bycell.json`)
+  appartiennent à **Netmarble** (Tower of God: New World). Ils sont fournis « tels quels »,
+  pour un usage personnel/éducatif, et **ne sont pas couverts par la licence MIT** —
+  ne les redistribue pas de manière commerciale.
+- Projet **non officiel**, sans lien avec Netmarble ; partagé **sans garantie**.
