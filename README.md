@@ -153,9 +153,11 @@ désactivée. Le bouton **« Lancer le bot Sanctuaire »** ouvre la fenêtre de 
 - **Arrêter** : écrit `refs/stop.txt` ; le bot s'arrête proprement après le pas en cours.
 - **Changer emplacement** : passe en mode placement ; clique ensuite la case du sol où se
   trouve réellement le personnage. La position est corrigée et la distance relue.
-- **Réinitialiser herbes** : remet **toutes** les cases herbes en vert (disponibles) ;
-  les cases passées (brunes) redeviennent des cibles. Demande confirmation, et est
-  refusé tant que le bot tourne.
+- **Tout en vert** : remet **toutes** les cases herbes en vert (disponibles) ; les cases
+  passées (brunes) redeviennent des cibles du bot.
+- **Tout en marron** : marque **toutes** les herbes passées (brunes) ; plus aucune case
+  herbe ciblée, le bot va directement au boss (4,5).
+  Ces deux boutons demandent confirmation et sont refusés tant que le bot tourne.
 - **← Menu** : ferme la fenêtre Sanctuaire et revient au menu de sélection des bots
   (impossible tant que le bot tourne : clique d'abord « Arrêter »).
 

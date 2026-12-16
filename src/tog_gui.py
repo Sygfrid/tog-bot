@@ -242,10 +242,14 @@ class App:
                                        font=("Segoe UI", 12), fg_color=BTN_GRAY,
                                        hover_color=BTN_GRAY_H, command=self.on_place)
         self.btn_place.grid(row=0, column=2, padx=(6, 0))
-        self.btn_reset = ctk.CTkButton(bf, text="Réinitialiser herbes", width=150, height=36,
+        self.btn_reset = ctk.CTkButton(bf, text="Tout en vert", width=150, height=36,
+                                       font=("Segoe UI", 12), fg_color=BTN_GREEN,
+                                       hover_color=BTN_GREEN_H, command=self.on_reset_green)
+        self.btn_reset.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        self.btn_brown = ctk.CTkButton(bf, text="Tout en marron", width=150, height=36,
                                        font=("Segoe UI", 12), fg_color="#7a5a3c",
-                                       hover_color="#66492f", command=self.on_reset)
-        self.btn_reset.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
+                                       hover_color="#66492f", command=self.on_reset_brown)
+        self.btn_brown.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(8, 0))
 
         ctk.CTkLabel(panel, justify="left", text_color=FG_DIM, font=("Segoe UI", 10),
                      text=("Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
@@ -443,21 +447,30 @@ class App:
         self.lbl_mode.configure(text="Mode placement : clique la case où se trouve le perso."
                               if self.place_mode else "")
 
-    def on_reset(self):
-        """Remet toutes les cases herbes en vert (disponibles)."""
+    def _set_all_grass(self, available: bool):
+        """Remet toutes les cases herbes en vert (available=True) ou en marron (False)."""
         if self.bot_proc is not None and self.bot_proc.poll() is None:
             self.lbl_mode.configure(text="Le bot tourne : arrête-le d'abord avant de réinitialiser.")
             return
-        if not messagebox.askyesno(
-                "Réinitialiser les herbes",
-                "Remettre TOUTES les herbes en vert (disponibles) ?\n"
-                "Les cases marquées passées (brunes) redeviennent des cibles du bot."):
+        if available:
+            titre, phrase = "Tout en vert", "Remettre TOUTES les herbes en VERT (disponibles) ?\nLes cases passées (brunes) redeviennent des cibles du bot."
+            msg = f"Toutes les herbes remises en vert ({len(GRASS)} cases)."
+        else:
+            titre, phrase = "Tout en marron", "Marquer TOUTES les herbes en MARRON (passées) ?\nAucune case herbe ne sera ciblée : le bot ira directement au boss (4,5)."
+            msg = "Toutes les herbes marquées passées (brunes) — plus que le boss."
+        if not messagebox.askyesno(titre, phrase):
             return
-        self.targets = set(GRASS)
+        self.targets = set(GRASS) if available else set()
         self.write_mod(new_targets=self.targets)
-        self.lbl_mode.configure(text=f"Toutes les herbes remises en vert ({len(GRASS)} cases).")
+        self.lbl_mode.configure(text=msg)
         self.redraw()
         self.update_labels()
+
+    def on_reset_green(self):
+        self._set_all_grass(True)
+
+    def on_reset_brown(self):
+        self._set_all_grass(False)
 
     def on_back_menu(self):
         if self.bot_proc is not None and self.bot_proc.poll() is None:
