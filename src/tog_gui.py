@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tkinter as tk
 from pathlib import Path
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -43,7 +44,8 @@ C_WALL = "#1b1b33"
 C_FLOOR = "#efe3b8"
 C_GRASS = "#4fb44a"
 C_CLEARED = "#7a5a3c"
-C_GRID = "#3a3a4a"
+C_GRID = "#d8d8d8"
+C_CANVAS = "#f5f5f5"
 C_POS = "#e02020"
 C_BOSS = "#ffcc00"
 C_PATH = "#4d8dff"
@@ -163,8 +165,9 @@ class BotMenu:
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, on_back=None):
         self.root = root
+        self._on_back = on_back
         root.title("Bot Sanctuaire - Tower of God: New World")
         root.configure(fg_color=BG_WINDOW)
         root.resizable(False, False)
@@ -176,7 +179,7 @@ class App:
         cw, ch = GW * CELL, GH * CELL
         self.cw, self.ch = cw, ch
         self.canvas = tk.Canvas(root, width=cw + 2 * MX, height=ch + 2 * MY,
-                                bg=BG_CARD, highlightthickness=0)
+                                bg=C_CANVAS, highlightthickness=0)
         self.canvas.grid(row=0, column=0, sticky="n")
         self.canvas.bind("<Button-1>", self.on_click)
 
@@ -186,6 +189,11 @@ class App:
         ctk.CTkLabel(panel, text="Carte fixe du jeu — RETOURNÉE verticalement (24×54)",
                      font=("Segoe UI", 12, "bold"), text_color=FG_MAIN,
                      anchor="w").grid(row=0, column=0, sticky="w")
+        self.btn_menu = ctk.CTkButton(panel, text="← Menu", width=84, height=30,
+                                      font=("Segoe UI", 11), fg_color="#3a3a3a",
+                                      hover_color="#4a4a4a", text_color=FG_DIM,
+                                      command=self.on_back_menu)
+        self.btn_menu.grid(row=0, column=1, rowspan=2, sticky="ne", padx=(14, 0))
         ctk.CTkLabel(panel, text="x = colonne (droite), y = ligne écran (bas)",
                      text_color=FG_DIM, font=("Segoe UI", 10),
                      anchor="w").grid(row=1, column=0, sticky="w")
@@ -234,6 +242,10 @@ class App:
                                        font=("Segoe UI", 12), fg_color=BTN_GRAY,
                                        hover_color=BTN_GRAY_H, command=self.on_place)
         self.btn_place.grid(row=0, column=2, padx=(6, 0))
+        self.btn_reset = ctk.CTkButton(bf, text="Réinitialiser herbes", width=150, height=36,
+                                       font=("Segoe UI", 12), fg_color="#7a5a3c",
+                                       hover_color="#66492f", command=self.on_reset)
+        self.btn_reset.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         ctk.CTkLabel(panel, justify="left", text_color=FG_DIM, font=("Segoe UI", 10),
                      text=("Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
@@ -361,10 +373,10 @@ class App:
         # graduations
         for x in range(0, GW, 2):
             c.create_text(MX + x * CELL + CELL // 2, MY - 8, text=str(x), font=("Segoe UI", 7),
-                          fill=FG_DIM)
+                          fill="#333333")
         for y in range(0, GH, 2):
             c.create_text(MX - 9, MY + y * CELL + CELL // 2, text=str(y), font=("Segoe UI", 7),
-                          fill=FG_DIM)
+                          fill="#333333")
 
     def update_labels(self):
         d = self.st
@@ -431,6 +443,33 @@ class App:
         self.lbl_mode.configure(text="Mode placement : clique la case où se trouve le perso."
                               if self.place_mode else "")
 
+    def on_reset(self):
+        """Remet toutes les cases herbes en vert (disponibles)."""
+        if self.bot_proc is not None and self.bot_proc.poll() is None:
+            self.lbl_mode.configure(text="Le bot tourne : arrête-le d'abord avant de réinitialiser.")
+            return
+        if not messagebox.askyesno(
+                "Réinitialiser les herbes",
+                "Remettre TOUTES les herbes en vert (disponibles) ?\n"
+                "Les cases marquées passées (brunes) redeviennent des cibles du bot."):
+            return
+        self.targets = set(GRASS)
+        self.write_mod(new_targets=self.targets)
+        self.lbl_mode.configure(text=f"Toutes les herbes remises en vert ({len(GRASS)} cases).")
+        self.redraw()
+        self.update_labels()
+
+    def on_back_menu(self):
+        if self.bot_proc is not None and self.bot_proc.poll() is None:
+            self.lbl_mode.configure(text="Le bot tourne : clique « Arrêter » avant de revenir au menu.")
+            return
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+        if self._on_back:
+            self._on_back()
+
     def on_start(self):
         if self.bot_proc is not None and self.bot_proc.poll() is None:
             return
@@ -489,8 +528,14 @@ class App:
 
 def open_sanctuary():
     root = ctk.CTk()
-    App(root)
+    App(root, on_back=show_menu)
     root.mainloop()
+
+
+def show_menu():
+    win = ctk.CTk()
+    BotMenu(win, open_sanctuary)
+    win.mainloop()
 
 
 def main():
@@ -505,9 +550,7 @@ def main():
         except Exception:
             pass
     ctk.set_appearance_mode("dark")
-    win = ctk.CTk()
-    BotMenu(win, open_sanctuary)
-    win.mainloop()
+    show_menu()
     return 0
 
 
