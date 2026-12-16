@@ -12,6 +12,10 @@ refs/bot2_state.json
 refs/bot_state.json
 refs/stop.txt
 refs/bot.log
+refs/tower_state.json
+refs/tower.log
+refs/stop_tower.txt
+refs/tower_calib/
 refs/admin_agent.log
 refs/admin_token.txt
 refs/admin_agent_ready.txt
@@ -23,6 +27,7 @@ refs/*.err
 # Tout refs/ est ignore par defaut, SAUF les assets strictement necessaires au bot :
 refs/*
 !refs/templates/
+!refs/templates_tower/
 !refs/sanctuary_textassets/
 !refs/sanctuary_scenes_bycell.json
 # dans sanctuary_textassets, seul le JSON "walkable" utilise par le bot est suivi

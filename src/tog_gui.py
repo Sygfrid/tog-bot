@@ -113,8 +113,15 @@ class BotMenu:
         ctk.CTkLabel(wrap, text="Choisis un bot à lancer",
                      font=("Segoe UI", 22, "bold"), text_color=FG_MAIN).pack(anchor="w", pady=(2, 18))
 
+        self.tabs = ctk.CTkSegmentedButton(wrap, values=["Sanctuaire", "Minijeux"],
+                                           command=self._switch, height=36,
+                                           font=("Segoe UI", 12, "bold"))
+        self.tabs.pack(fill="x", pady=(0, 14))
+        self.page_sanct = ctk.CTkFrame(wrap, fg_color="transparent")
+        self.page_mini = ctk.CTkFrame(wrap, fg_color="transparent")
+
         # ---------------- carte Sanctuaire (active)
-        card = ctk.CTkFrame(wrap, corner_radius=14, fg_color=BG_CARD,
+        card = ctk.CTkFrame(self.page_sanct, corner_radius=14, fg_color=BG_CARD,
                             border_width=1, border_color=BORDER)
         card.pack(fill="x", pady=(0, 12))
         inner = ctk.CTkFrame(card, fg_color="transparent")
@@ -139,29 +146,54 @@ class BotMenu:
                       font=("Segoe UI", 13, "bold"), fg_color=BTN_GREEN, hover_color=BTN_GREEN_H,
                       command=lambda: (win.destroy(), open_sanctuary())).pack(fill="x")
 
-        # ---------------- carte « autres bots » (désactivée)
-        card2 = ctk.CTkFrame(wrap, corner_radius=14, fg_color=BG_CARD2,
-                             border_width=1, border_color="#333333")
+        # ---------------- carte Gravissez la Tour (minijeu)
+        card2 = ctk.CTkFrame(self.page_mini, corner_radius=14, fg_color=BG_CARD,
+                             border_width=1, border_color=BORDER)
         card2.pack(fill="x", pady=(0, 12))
         inner2 = ctk.CTkFrame(card2, fg_color="transparent")
         inner2.pack(fill="x", padx=20, pady=16)
         row2 = ctk.CTkFrame(inner2, fg_color="transparent")
         row2.pack(fill="x")
-        ctk.CTkLabel(row2, text="Autres bots", font=("Segoe UI", 15, "bold"),
+        ctk.CTkLabel(row2, text="Gravissez la Tour !", font=("Segoe UI", 17, "bold"),
+                     text_color=FG_MAIN).pack(side="left")
+        ctk.CTkLabel(row2, text="MINIJEUX", font=("Segoe UI", 9, "bold"), text_color=FG_ACCENT,
+                     fg_color="#1d2a3a", corner_radius=9, width=70, height=22).pack(side="right", padx=(8, 0))
+        ctk.CTkLabel(inner2, justify="left", text_color=FG_DIM, font=("Segoe UI", 11),
+                     text=("Le personnage rebondit tout seul sur les plateformes ; le bot vise\n"
+                           "à la souris pour grimper le plus haut possible. Après une chute\n"
+                           "(écran « Résultats »), il reclique « Redémarrer » et rejoue.")).pack(anchor="w", pady=(8, 10))
+        ctk.CTkLabel(inner2, text_color=FG_WARN, font=("Segoe UI", 11),
+                     text="Calibration en cours : politique souris à valider en live.").pack(anchor="w", pady=(0, 12))
+        ctk.CTkButton(inner2, text="Lancer le bot", height=40,
+                      font=("Segoe UI", 13, "bold"), fg_color=BTN_GREEN, hover_color=BTN_GREEN_H,
+                      command=lambda: (win.destroy(), open_tower())).pack(fill="x")
+
+        # ---------------- carte « autres minijeux » (désactivée)
+        card3 = ctk.CTkFrame(self.page_mini, corner_radius=14, fg_color=BG_CARD2,
+                             border_width=1, border_color="#333333")
+        card3.pack(fill="x", pady=(0, 12))
+        inner3 = ctk.CTkFrame(card3, fg_color="transparent")
+        inner3.pack(fill="x", padx=20, pady=16)
+        row3 = ctk.CTkFrame(inner3, fg_color="transparent")
+        row3.pack(fill="x")
+        ctk.CTkLabel(row3, text="Autres minijeux", font=("Segoe UI", 15, "bold"),
                      text_color=FG_DIM).pack(side="left")
-        ctk.CTkLabel(row2, text="BIENTÔT", font=("Segoe UI", 9, "bold"), text_color=FG_DIM,
+        ctk.CTkLabel(row3, text="BIENTÔT", font=("Segoe UI", 9, "bold"), text_color=FG_DIM,
                      fg_color="#333333", corner_radius=9, width=68, height=22).pack(side="right", padx=(8, 0))
-        ctk.CTkLabel(inner2, justify="left", text_color="#6f757c", font=("Segoe UI", 11),
-                     text=("D'autres modes du jeu ou autres jeux seront ajoutés ici.\n"
-                           "Chaque bot aura sa propre carte et ses options.")).pack(anchor="w", pady=(6, 10))
-        ctk.CTkButton(inner2, text="Bientôt disponible", height=34, state="disabled",
-                      font=("Segoe UI", 12), fg_color="#333333", hover_color="#333333",
-                      text_color="#6f757c").pack(fill="x")
+        ctk.CTkLabel(inner3, justify="left", text_color="#6f757c", font=("Segoe UI", 11),
+                     text=("D'autres minijeux seront ajoutés ici au fil de l'eau.")).pack(anchor="w", pady=(6, 0))
 
         # ---------------- quitter
         ctk.CTkButton(wrap, text="Quitter", width=130, height=32, fg_color="#3a3a3a",
                       hover_color="#4a4a4a", text_color=FG_DIM,
                       command=win.destroy).pack(side="bottom", pady=(10, 0))
+        self.tabs.set("Sanctuaire")
+        self._switch("Sanctuaire")
+
+    def _switch(self, choice):
+        for pg in (self.page_sanct, self.page_mini):
+            pg.pack_forget()
+        (self.page_sanct if choice == "Sanctuaire" else self.page_mini).pack(fill="both", expand=True)
 
 
 class App:
@@ -537,6 +569,129 @@ class App:
         except Exception:
             pass
         self.root.after(600, self.poll)
+
+
+TOWER_STATE = REF / "tower_state.json"
+TOWER_STOP = REF / "stop_tower.txt"
+TOWER_LOG = REF / "tower.log"
+
+
+class TowerApp:
+    """Fenetre du bot minijeu « Gravissez la Tour ! » (lance src/tower.py en sous-processus)."""
+
+    def __init__(self, root, on_back=None):
+        self.root = root
+        self._on_back = on_back
+        root.title("Bot Gravissez la Tour - Tower of God: New World")
+        root.configure(fg_color=BG_WINDOW)
+        root.resizable(False, False)
+        self.bot_proc = None
+        self._last_sig = None
+        self._last_log = None
+
+        panel = ctk.CTkFrame(root, fg_color=BG_WINDOW)
+        panel.pack(fill="both", expand=True, padx=18, pady=14)
+        head = ctk.CTkFrame(panel, fg_color="transparent")
+        head.pack(fill="x")
+        ctk.CTkLabel(head, text="Gravissez la Tour ! — bot minijeu", font=("Segoe UI", 14, "bold"),
+                     text_color=FG_MAIN, anchor="w").pack(side="left")
+        self.btn_menu = ctk.CTkButton(head, text="← Menu", width=84, height=30, font=("Segoe UI", 11),
+                                      fg_color="#3a3a3a", hover_color="#4a4a4a", text_color=FG_DIM,
+                                      command=self.on_back_menu)
+        self.btn_menu.pack(side="right")
+
+        self.lbl_phase = ctk.CTkLabel(panel, text="Phase : ?", font=("Segoe UI", 13, "bold"),
+                                      text_color=FG_ACCENT, anchor="w")
+        self.lbl_phase.pack(anchor="w", pady=(10, 0))
+        self.lbl_runs = ctk.CTkLabel(panel, text="Parties lancées : ?", text_color=FG_DIM,
+                                     font=("Segoe UI", 11), anchor="w")
+        self.lbl_runs.pack(anchor="w")
+        self.lbl_bot = ctk.CTkLabel(panel, text="Bot : arrêté", text_color=FG_DIM,
+                                    font=("Segoe UI", 11), anchor="w")
+        self.lbl_bot.pack(anchor="w")
+        self.lbl_note = ctk.CTkLabel(panel, text="", text_color=FG_WARN, font=("Segoe UI", 11),
+                                     anchor="w", justify="left")
+        self.lbl_note.pack(anchor="w")
+
+        bf = ctk.CTkFrame(panel, fg_color="transparent")
+        bf.pack(anchor="w", pady=10)
+        self.btn_start = ctk.CTkButton(bf, text="Lancer", width=110, height=36,
+                                       font=("Segoe UI", 12, "bold"),
+                                       fg_color=BTN_GREEN, hover_color=BTN_GREEN_H, command=self.on_start)
+        self.btn_start.grid(row=0, column=0, padx=(0, 6))
+        self.btn_stop = ctk.CTkButton(bf, text="Arrêter", width=110, height=36,
+                                      font=("Segoe UI", 12, "bold"),
+                                      fg_color=BTN_RED, hover_color=BTN_RED_H, command=self.on_stop)
+        self.btn_stop.grid(row=0, column=1, padx=6)
+
+        self.logbox = tk.Text(panel, width=64, height=12, font=("Consolas", 9), state="disabled",
+                              bg="#1e1e1e", fg="#c9d1d9", insertbackground="#c9d1d9", relief="flat",
+                              highlightthickness=1, highlightbackground=BORDER, highlightcolor=BORDER)
+        self.logbox.pack(anchor="w", pady=(4, 0))
+        self.poll()
+
+    def on_start(self):
+        if self.bot_proc is not None and self.bot_proc.poll() is None:
+            return
+        try:
+            TOWER_STOP.unlink(missing_ok=True)
+        except Exception:
+            pass
+        out = open(REF / "run_tower.out", "ab")
+        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "tower.py")],
+                                         cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
+                                         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+    def on_stop(self):
+        try:
+            TOWER_STOP.write_text("stop", encoding="ascii")
+        except Exception as e:  # noqa: BLE001
+            self.lbl_note.configure(text=f"Erreur arrêt : {e}")
+
+    def on_back_menu(self):
+        if self.bot_proc is not None and self.bot_proc.poll() is None:
+            self.lbl_note.configure(text="Le bot tourne : clique « Arrêter » avant de revenir au menu.")
+            return
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+        if self._on_back:
+            self._on_back()
+
+    def poll(self):
+        try:
+            if TOWER_STATE.exists():
+                d = json.loads(TOWER_STATE.read_text(encoding="utf-8"))
+                sig = (d.get("phase"), d.get("runs"), d.get("note"))
+                if sig != self._last_sig:
+                    self._last_sig = sig
+                    self.lbl_phase.configure(text=f"Phase : {d.get('phase')}")
+                    self.lbl_runs.configure(text=f"Parties lancées : {d.get('runs')}")
+                    self.lbl_note.configure(text=d.get("note") or "")
+            running = self.bot_proc is not None and self.bot_proc.poll() is None
+            self.lbl_bot.configure(text=f"Bot : {'EN COURS (pid %d)' % self.bot_proc.pid if running else 'arrêté'}",
+                                   text_color=FG_OK if running else FG_DIM)
+            self.btn_start.configure(state="disabled" if running else "normal")
+            if TOWER_LOG.exists():
+                lines = TOWER_LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-12:]
+                ltxt = "\n".join(lines)
+                if ltxt != self._last_log:
+                    self._last_log = ltxt
+                    self.logbox.configure(state="normal")
+                    self.logbox.delete("1.0", "end")
+                    self.logbox.insert("end", ltxt)
+                    self.logbox.see("end")
+                    self.logbox.configure(state="disabled")
+        except Exception:
+            pass
+        self.root.after(600, self.poll)
+
+
+def open_tower():
+    root = ctk.CTk()
+    TowerApp(root, on_back=show_menu)
+    root.mainloop()
 
 
 def open_sanctuary():
