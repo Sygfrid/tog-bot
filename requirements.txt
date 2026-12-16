@@ -1,0 +1,8 @@
+# Dépendances Python du bot Sanctuaire (Tower of God: New World)
+# Installation :  pip install -r requirements.txt
+opencv-python>=4.8
+numpy>=1.24
+mss>=9.0
+pyautogui>=0.9.54
+pillow>=10.0
+rapidocr-onnxruntime>=1.3

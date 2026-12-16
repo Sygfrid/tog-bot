@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# Bot Sanctuaire - Tower of God: New World
+# ---------------------------------------------------------------------------
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Etat, logs, captures et sorties generes a l'execution (jamais a partager)
+refs/bot2_state.json
+refs/bot_state.json
+refs/stop.txt
+refs/bot.log
+refs/admin_agent.log
+refs/admin_token.txt
+refs/admin_agent_ready.txt
+refs/*.out
+refs/*.err
+*.tmp
+*.log
+
+# Tout refs/ est ignore par defaut, SAUF les assets strictement necessaires au bot :
+refs/*
+!refs/templates/
+!refs/sanctuary_textassets/
+!refs/sanctuary_scenes_bycell.json
+# dans sanctuary_textassets, seul le JSON "walkable" utilise par le bot est suivi
+refs/sanctuary_textassets/*
+!refs/sanctuary_textassets/fd74c42e74501d33253a68a3c81515fd__Sanctuary_Map_Client_01.bin
+
+# Outils de developpement / essais ponctuels (non necessaires a l'utilisation)
+tools/__pycache__/
+tools/_patch_*.py
+tools/probe_*.py
+tools/test_*.py
+tools/resolve_boss.py
+tools/scene_tree.py
+tools/scene_tree2.py
+tools/scene_tree3.py
+tools/scene_tree4.py
+tools/scene_tree5.py
+tools/draw_map.py
+tools/draw_fixed_map.py
+tools/localize_live.py
+tools/loc_sim.py
+tools/walk_probe.py
+tools/calib.py
+tools/find_anchor.py
+tools/context_scan.py
+tools/click_text.py
+tools/extract_textures.py
+tools/scan_bundles.py
+tools/unity_scan.py
+tools/metadata_strings.py
+tools/prefab_tree.py
+tools/inspect_db.py
+tools/hud_layout.py
+tools/analyze_sanctuary_map.py
+tools/video_tool.py
+tools/yt_transcript.py
+tools/windows_list.py
+tools/ocr_image.py
+tools/test_*.py
+
+# Anciens prototypes non utilises par le bot actuel
+tog_filter.py
+tog_map.py
+vision_nav.py
+maps/
+NOTES.md
+
+# Systeme
+Thumbs.db
+desktop.ini
+.DS_Store
