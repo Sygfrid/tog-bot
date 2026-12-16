@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""togbot2 — bot Sanctuaire basé sur la CARTE FIXE du jeu (retournée verticalement pour coller à l'écran).
+"""sanctuary.py — bot Sanctuaire basé sur la CARTE FIXE du jeu (retournée verticalement pour coller à l'écran).
 
 Coordonnées : x = colonne 0..23 (vers la droite), y = ligne écran 0..53 (vers le bas).
 Touches : z = haut (y-1), s = bas (y+1), q = gauche (x-1), d = droite (x+1).

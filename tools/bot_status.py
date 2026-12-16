@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
-import togbot2 as t2  # noqa: E402
+import sanctuary as t2  # noqa: E402
 
 REF = ROOT / "refs"
 

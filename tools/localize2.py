@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 import togbase as tb
-import togbot2 as t2
+import sanctuary as t2
 from tog_state import capture, parse_hud
 
 GW, GH = 24, 54

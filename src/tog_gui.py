@@ -7,7 +7,7 @@
 - Temps réel : relit refs/bot2_state.json toutes les 0,6 s et redessine.
 - Clic gauche sur une case herbe : bascule disponible (vert) <-> passée (brun).
 - Bouton « Changer emplacement » puis clic sur la carte : indique au bot où il se trouve réellement.
-- Boutons « Lancer » / « Arrêter » : lance/arrête togbot2.py.
+- Boutons « Lancer » / « Arrêter » : lance/arrête sanctuary.py.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ LOGFILE = REF / "bot.log"
 sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(ROOT / "tools"))
 
-import togbot2 as t2  # noqa: E402
+import sanctuary as t2  # noqa: E402
 
 GW, GH = t2.GW, t2.GH
 GRASS = set(t2.TARGETS)          # cases herbes (union D1/D2/D3)
@@ -203,7 +203,7 @@ class App:
                 else:
                     fill = C_WALL
                 c.create_rectangle(px, py, px + CELL - 1, py + CELL - 1, fill=fill, outline=C_GRID)
-        # itineraire prevu par le bot (meme BFS que togbot2.find_path) : points bleus + cadre sur la cible
+        # itineraire prevu par le bot (meme BFS que sanctuary.find_path) : points bleus + cadre sur la cible
         try:
             goal, path = t2.find_path(self.pos, self.targets)
             for (x, y) in (path or [])[1:-1]:
@@ -300,7 +300,7 @@ class App:
         except Exception:
             pass
         out = open(REF / "run_gui.out", "ab")
-        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "togbot2.py"), "--resume"],
+        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "sanctuary.py"), "--resume"],
                                          cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
                                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         self.lbl_mode.config(text=f"Bot lancé (pid {self.bot_proc.pid}).")

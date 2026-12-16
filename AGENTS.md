@@ -7,7 +7,7 @@ Bot Python Windows (GUI tkinter) qui automatise le mode Sanctuaire : carte fixe 
 
 - `src/tog_gui.py` : interface (carte interactive, Lancer/Arrêter, Changer emplacement, relance UAC).
   Lit/écrit `refs/bot2_state.json` (champ `rev` pour la synchro GUI ↔ bot).
-- `src/togbot2.py` : logique du bot — `BOSS = (4, 5)` (toujours en dernier), `TARGETS` = 420 cases
+- `src/sanctuary.py` : logique du bot — `BOSS = (4, 5)` (toujours en dernier), `TARGETS` = 420 cases
   herbes (`refs/sanctuary_scenes_bycell.json`), `find_path()` = BFS, `move_verified()`,
   `refill_tout()`, `run2()` (boucle principale, option `--force`).
 - `src/togbase.py` : socle — capture de la fenêtre `tog.exe` (558×992), templates (`refs/templates/`),
@@ -21,7 +21,7 @@ Bot Python Windows (GUI tkinter) qui automatise le mode Sanctuaire : carte fixe 
 ## Invariants importants
 
 - La distance `NN M` en haut à gauche du jeu = **nombre de pas BFS** jusqu'à (4,5), pas Manhattan
-  (`togbot2.dist_boss`). Toute position doit vérifier `dist_boss(pos) == distance lue`.
+  (`sanctuary.dist_boss`). Toute position doit vérifier `dist_boss(pos) == distance lue`.
 - Le perso reste généralement sur sa case après un combat mais **peut avancer sur la case
   cible** : trancher avec la distance (`stay_d` vs `adv_d`).
 - Ne jamais casser `pyautogui` pause / focus fenêtre (`_ensure_focus`) ni les zones ROI de
@@ -31,8 +31,8 @@ Bot Python Windows (GUI tkinter) qui automatise le mode Sanctuaire : carte fixe 
 ## Vérifications
 
 ```powershell
-python -c "import ast; [ast.parse(open(f,encoding='utf-8').read()) for f in ('src/togbase.py','src/togbot2.py','src/tog_gui.py')]"
-python src/togbot2.py --selftest     # doit afficher: grass sets D1/D2/D3 = 420, union 420, walkable 746
+python -c "import ast; [ast.parse(open(f,encoding='utf-8').read()) for f in ('src/togbase.py','src/sanctuary.py','src/tog_gui.py')]"
+python src/sanctuary.py --selftest     # doit afficher: grass sets D1/D2/D3 = 420, union 420, walkable 746
 python tools/bot_status.py       # résumé de l'état courant + dernières lignes utiles du log
 ```
 

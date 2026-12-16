@@ -141,7 +141,7 @@ Les données nécessaires sont déjà dans le dépôt :
 
 ### Les boutons
 
-- **Lancer** : démarre le bot (`src/togbot2.py --resume`) dans le dossier du bot.
+- **Lancer** : démarre le bot (`src/sanctuary.py --resume`) dans le dossier du bot.
 - **Arrêter** : écrit `refs/stop.txt` ; le bot s'arrête proprement après le pas en cours.
 - **Changer emplacement** : passe en mode placement ; clique ensuite la case du sol où se
   trouve réellement le personnage. La position est corrigée et la distance relue.
@@ -215,16 +215,16 @@ Pour un usage avancé (terminal **administrateur** de préférence ; sans admin,
 de passer par `tools/admin_agent.py`, voir plus bas) :
 
 ```powershell
-python src/togbot2.py --resume                 # reprend l'état sauvegardé (ce que fait le bouton Lancer)
-python src/togbot2.py --resume --force         # continue même si les compteurs sont pleins (ex. finir le boss)
-python src/togbot2.py --resume --max-steps 50  # limite le nombre de pas
-python src/togbot2.py --resume --max-minutes 10
-python src/togbot2.py --start 10 51            # nouvelle partie depuis (x, y) (état neuf, sans --resume)
-python src/togbot2.py --reset-state            # supprime l'état avant de démarrer
-python src/togbot2.py --selftest               # affiche les compteurs de carte (420 herbes, 746 marchables) et quitte
+python src/sanctuary.py --resume                 # reprend l'état sauvegardé (ce que fait le bouton Lancer)
+python src/sanctuary.py --resume --force         # continue même si les compteurs sont pleins (ex. finir le boss)
+python src/sanctuary.py --resume --max-steps 50  # limite le nombre de pas
+python src/sanctuary.py --resume --max-minutes 10
+python src/sanctuary.py --start 10 51            # nouvelle partie depuis (x, y) (état neuf, sans --resume)
+python src/sanctuary.py --reset-state            # supprime l'état avant de démarrer
+python src/sanctuary.py --selftest               # affiche les compteurs de carte (420 herbes, 746 marchables) et quitte
 ```
 
-L'interface graphique lance toujours `python src/togbot2.py --resume` : elle utilise donc
+L'interface graphique lance toujours `python src/sanctuary.py --resume` : elle utilise donc
 l'état courant (position, cases vertes/brunes, compteurs).
 
 ---
@@ -238,7 +238,7 @@ E:\Bot\TOG\
 ├─ AGENTS.md                   Instructions projet pour les agents de développement
 ├─ src/                        Code du bot
 │  ├─ tog_gui.py               Interface graphique (tkinter) + relance UAC
-│  ├─ togbot2.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
+│  ├─ sanctuary.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
 │  ├─ togbase.py               Socle : capture/OCR HUD, templates, résolution des combats/popups
 │  └─ requirements.txt         Dépendances Python
 ├─ refs/
@@ -291,7 +291,7 @@ captures d'écran).
 cet agent élevé quand il n'est pas admin. Pour un usage normal, l'interface graphique se
 relance d'elle-même en admin, rien d'autre n'est à faire.
 
-**Réglages utiles** (dans `src/togbase.py` / `src/togbot2.py`) :
+**Réglages utiles** (dans `src/togbase.py` / `src/sanctuary.py`) :
 - `SETTLE` (0,80 s) : temps d'attente après un appui clavier avant de lire le HUD ;
 - `THR` (0,70) : seuil de correspondance des templates ;
 - `SLEEP`/pauses dans `refs` : voir les constantes en tête de `src/togbase.py`.
