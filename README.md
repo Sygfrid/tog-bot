@@ -68,6 +68,7 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
   (accepte l'invite **UAC**) pour pouvoir envoyer les clics et les touches au jeu.
 - **Ne touche ni à la souris ni au clavier** pendant un run : le bot pilote le jeu et remet
   la fenêtre du jeu au premier plan à chaque touche.
+- Avoir au minimum **120** énergies (30 + 90 fioles) pour qu'il n'y ai pas de problèmes avec le bot. 
 
 ---
 
