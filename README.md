@@ -244,46 +244,6 @@ l'état courant (position, cases vertes/brunes, compteurs).
 
 ---
 
-## Fichiers et dossiers
-
-```
-E:\Bot\TOG\
-├─ Lancer_Bot_Sanctuaire.bat   Raccourci de lancement (lance src/tog_gui.py avec pythonw)
-├─ README.md                   Ce document
-├─ AGENTS.md                   Instructions projet pour les agents de développement
-├─ src/                        Code du bot
-│  ├─ tog_gui.py               Interface graphique (customtkinter) : menu + carte + relance UAC
-│  ├─ sanctuary.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
-│  ├─ togbase.py               Socle : capture/OCR HUD, templates, résolution des combats/popups
-│  └─ requirements.txt         Dépendances Python
-├─ refs/
-│  ├─ templates/*.png          Templates d'interface (boutons, popups, titres…)
-│  ├─ sanctuary_textassets/
-│  │  └─ …__Sanctuary_Map_Client_01.bin   JSON "walkable" de la carte 24×54
-│  ├─ sanctuary_scenes_bycell.json        Les 420 cellules herbes (par difficulté)
-│  ├─ bot2_state.json          (généré) état sauvegardé du bot
-│  ├─ bot.log                  (généré) journal complet
-│  ├─ stop.txt                 (généré) demande d'arrêt
-│  └─ unknown/                 (généré) captures des écrans non reconnus / diagnostics
-├─ tools/
-│  ├─ tog_state.py             Capture de la fenêtre du jeu, OCR, lecture du HUD
-│  ├─ capture_window.py        Capture de la zone cliente d'une fenêtre (mss)
-│  ├─ focus_window.py          Mise au premier plan de la fenêtre du jeu
-│  ├─ admin_agent.py / admin_client.py   (optionnel) agent élevé pour piloter sans être admin
-│  ├─ bot_status.py            Résumé rapide de l'état (ligne de commande)
-│  ├─ draw_fixed_map_flip.py   Génère l'image de la carte retournée
-│  ├─ scene_tree6.py           Ré-extrait les herbes depuis les bundles Unity du jeu
-│  └─ localize2.py             Outil de localisation par sondes (développement)
-├─ legacy/                     Anciens prototypes non utilisés
-└─ maps/                       (généré) images de la carte
-```
-
-`refs/bot2_state.json`, les journaux, captures et `refs/admin_token.txt` sont générés
-localement et ne doivent **pas** être partagés (ils contiennent ton avancement et des
-captures d'écran).
-
----
-
 ## Dépannage
 
 | Symptôme | Cause probable / solution |
@@ -336,27 +296,6 @@ relance d'elle-même en admin, rien d'autre n'est à faire.
 - **Vitesse** : ~2,4 s par pas en marche normale (capture 20 ms, appui + 0,80 s
   d'attente, ~0,15 s de vérifications d'écran par zones (ROI), 2 lectures OCR de la
   distance à ~0,4 s). Un run complet de ~420 pas prend ~17–20 min hors combats.
-
----
-
-## Régénérer les données de carte (développeurs)
-
-`refs/sanctuary_scenes_bycell.json` est généré depuis les bundles Unity du jeu par
-`tools/scene_tree6.py` (nécessite `pip install UnityPy` et le chemin du bundle, à adapter
-en tête du script : `…\TowerOfGod\tog_Data\bundles\b6dad81e…ab`). Le script parcourt les
-scènes `BuildPlayer-Sanctuary_Map01_D1/D2/D3`, récupère les objets `Cell_*` sous
-`SanctuaryMapRoot` (groupes `Ground_Triggers`, `Floors_Walkable`, `Walls_Impassable`) et
-convertit leur position monde en case `(x, y)` :
-
-```
-x = round(px + 11.5)        y = 53 − round(pz + 26.5)
-```
-
-Le JSON `walkable` (`refs/sanctuary_textassets/…_01.bin`) est le fichier client
-`Sanctuary_Map_Client_01` (clés 1..1296, `{"walkable": bool}`).
-
-`tools/draw_fixed_map_flip.py` régénère l'image PNG de la carte retournée (cases herbes
-en vert) si besoin.
 
 ---
 
