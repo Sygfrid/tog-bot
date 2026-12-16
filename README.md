@@ -82,9 +82,9 @@ cd E:\Bot\TOG
 pip install -r src/requirements.txt
 ```
 
-Les dépendances sont : `opencv-python`, `numpy`, `mss`, `pyautogui`, `pillow` et
-`rapidocr-onnxruntime` (OCR, modèles inclus dans le paquet). `tkinter` (interface) est
-fourni avec Python.
+Les dépendances sont : `opencv-python`, `numpy`, `mss`, `pyautogui`, `pillow`,
+`rapidocr-onnxruntime` (OCR, modèles inclus dans le paquet) et `customtkinter`
+(interface moderne, thème sombre). `tkinter` est fourni avec Python.
 
 Les données nécessaires sont déjà dans le dépôt :
 `refs/templates/*.png` (boutons/popups du jeu), `refs/sanctuary_textassets/…_01.bin`
@@ -97,7 +97,9 @@ Les données nécessaires sont déjà dans le dépôt :
 1. Lance le jeu, entre dans le **Sanctuaire** et choisis ta difficulté **manuellement**.
    Attends d'être sur la carte, personnage posé sur une case (pas en combat, pas de popup).
 2. Double-clique sur **`Lancer_Bot_Sanctuaire.bat`** (ou lance `python src/tog_gui.py`).
-   Accepte l'**UAC** : la fenêtre **« Bot Sanctuaire - Tower of God: New World »** s'ouvre.
+   Accepte l'**UAC** : le **menu de sélection des bots** s'ouvre (carte **Sanctuaire** +
+   « autres bots bientôt »). Clique **« Lancer le bot Sanctuaire »** : la fenêtre
+   **« Bot Sanctuaire - Tower of God: New World »** (thème sombre) s'ouvre.
 3. **Vérifie le point rouge** sur la carte : il doit être sur la case où se trouve ton
    personnage. S'il est décalé : clique **« Changer emplacement »** puis clique la case
    exacte du personnage sur la carte (la distance affichée est alors relue et vérifiée).
@@ -113,6 +115,12 @@ Les données nécessaires sont déjà dans le dépôt :
 ---
 
 ## L'interface en détail
+
+### Le menu (à l'ouverture)
+
+Écran d'accueil sombre avec une carte par bot : **Sanctuaire** (active, avec résumé de
+l'état : herbes restantes, compteurs, endurance) et une carte **« Autres bots — bientôt »**
+désactivée. Le bouton **« Lancer le bot Sanctuaire »** ouvre la fenêtre de la carte.
 
 ### La carte (à gauche)
 
@@ -237,7 +245,7 @@ E:\Bot\TOG\
 ├─ README.md                   Ce document
 ├─ AGENTS.md                   Instructions projet pour les agents de développement
 ├─ src/                        Code du bot
-│  ├─ tog_gui.py               Interface graphique (tkinter) + relance UAC
+│  ├─ tog_gui.py               Interface graphique (customtkinter) : menu + carte + relance UAC
 │  ├─ sanctuary.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
 │  ├─ togbase.py               Socle : capture/OCR HUD, templates, résolution des combats/popups
 │  └─ requirements.txt         Dépendances Python

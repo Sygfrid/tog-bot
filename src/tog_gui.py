@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Interface graphique du bot Sanctuaire (carte fixe retournée).
+"""Interface graphique des bots (Tower of God: New World) — customtkinter, thème sombre.
 
-- Affiche la carte : murs (bleu nuit), sol (beige), herbes disponibles (vert), herbes déjà passées (brun),
-  position du bot (point rouge).
-- Temps réel : relit refs/bot2_state.json toutes les 0,6 s et redessine.
-- Clic gauche sur une case herbe : bascule disponible (vert) <-> passée (brun).
-- Bouton « Changer emplacement » puis clic sur la carte : indique au bot où il se trouve réellement.
-- Boutons « Lancer » / « Arrêter » : lance/arrête sanctuary.py.
+- Écran d'accueil (« menu ») : choix du bot à lancer (Sanctuaire + cartes « bientôt »).
+- Fenêtre Sanctuaire : carte fixe retournée (murs, sol, herbes, position, itinéraire),
+  temps réel via refs/bot2_state.json, boutons Lancer/Arrêter/Changer emplacement,
+  clic sur une case herbe pour la basculer disponible/passée, journal du bot.
 """
 from __future__ import annotations
 
@@ -16,9 +14,10 @@ import json
 import os
 import subprocess
 import sys
-import threading
-import time
+import tkinter as tk
 from pathlib import Path
+
+import customtkinter as ctk
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -39,14 +38,33 @@ CELL = 15
 MX = 16
 MY = 16
 
+# couleurs de la carte
 C_WALL = "#1b1b33"
 C_FLOOR = "#efe3b8"
 C_GRASS = "#4fb44a"
 C_CLEARED = "#7a5a3c"
-C_GRID = "#d8d8d8"
+C_GRID = "#3a3a4a"
 C_POS = "#e02020"
 C_BOSS = "#ffcc00"
-C_PATH = "#1e66ff"
+C_PATH = "#4d8dff"
+
+# palette sombre de l'interface
+BG_WINDOW = "#242424"
+BG_CARD = "#2b2b2b"
+BG_CARD2 = "#262626"
+BORDER = "#3a3a3a"
+FG_MAIN = "#e8eaed"
+FG_DIM = "#9aa0a6"
+FG_ACCENT = "#8ab4f8"
+FG_OK = "#7dffa5"
+FG_WARN = "#ff8a80"
+BTN_GREEN = "#2e9e5b"
+BTN_GREEN_H = "#27824b"
+BTN_RED = "#c0453d"
+BTN_RED_H = "#a03a33"
+BTN_GRAY = "#3d4b5c"
+BTN_GRAY_H = "#33404e"
+BTN_BLUE = "#1f6aa5"
 
 
 def is_admin() -> bool:
@@ -56,13 +74,99 @@ def is_admin() -> bool:
         return False
 
 
+def center(win, w, h):
+    x = (win.winfo_screenwidth() - w) // 2
+    y = max(0, (win.winfo_screenheight() - h) // 2 - 40)
+    win.geometry(f"{w}x{h}+{x}+{y}")
+
+
+def sanctuary_info() -> str:
+    """Petit résumé d'état affiché sur la carte du menu."""
+    try:
+        d = json.loads(SFILE.read_text(encoding="utf-8"))
+        rest = len({tuple(t) for t in d.get("targets", [])} & GRASS)
+        cnt = "  ·  ".join(d.get("counters") or []) or "?"
+        return (f"Herbes restantes : {rest}/{len(GRASS)}"
+                f"   ·   Compteurs : {cnt}"
+                f"   ·   Endurance : {d.get('stamina')}")
+    except Exception:
+        return "Aucun état sauvegardé — le bot démarrera au départ (10, 51)."
+
+
+class BotMenu:
+    """Écran d'accueil : sélection du bot à lancer."""
+
+    def __init__(self, win, open_sanctuary):
+        self.win = win
+        win.title("Bots — Tower of God: New World")
+        win.configure(fg_color=BG_WINDOW)
+        center(win, 560, 640)
+        win.resizable(False, False)
+
+        wrap = ctk.CTkFrame(win, fg_color="transparent")
+        wrap.pack(fill="both", expand=True, padx=28, pady=22)
+
+        ctk.CTkLabel(wrap, text="BOTS  ·  TOWER OF GOD: NEW WORLD",
+                     font=("Segoe UI", 13, "bold"), text_color=FG_ACCENT).pack(anchor="w")
+        ctk.CTkLabel(wrap, text="Choisis un bot à lancer",
+                     font=("Segoe UI", 22, "bold"), text_color=FG_MAIN).pack(anchor="w", pady=(2, 18))
+
+        # ---------------- carte Sanctuaire (active)
+        card = ctk.CTkFrame(wrap, corner_radius=14, fg_color=BG_CARD,
+                            border_width=1, border_color=BORDER)
+        card.pack(fill="x", pady=(0, 12))
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="x", padx=20, pady=16)
+
+        row = ctk.CTkFrame(inner, fg_color="transparent")
+        row.pack(fill="x")
+        ctk.CTkLabel(row, text="Sanctuaire", font=("Segoe UI", 17, "bold"),
+                     text_color=FG_MAIN).pack(side="left")
+        ctk.CTkLabel(row, text="ACTIF", font=("Segoe UI", 9, "bold"), text_color=FG_OK,
+                     fg_color="#1d3a2a", corner_radius=9, width=56, height=22).pack(side="right", padx=(8, 0))
+
+        ctk.CTkLabel(inner, justify="left", text_color=FG_DIM, font=("Segoe UI", 11),
+                     text=("Parcourt les 420 cases herbes de la carte fixe (BFS), règle les combats,\n"
+                           "fait le boss (4,5) en dernier, recharge l'endurance et s'arrête\n"
+                           "quand tous les compteurs sont pleins.")).pack(anchor="w", pady=(8, 10))
+
+        ctk.CTkLabel(inner, text_color=FG_ACCENT, font=("Segoe UI", 11),
+                     text=sanctuary_info()).pack(anchor="w", pady=(0, 12))
+
+        ctk.CTkButton(inner, text="Lancer le bot Sanctuaire", height=40,
+                      font=("Segoe UI", 13, "bold"), fg_color=BTN_GREEN, hover_color=BTN_GREEN_H,
+                      command=lambda: (win.destroy(), open_sanctuary())).pack(fill="x")
+
+        # ---------------- carte « autres bots » (désactivée)
+        card2 = ctk.CTkFrame(wrap, corner_radius=14, fg_color=BG_CARD2,
+                             border_width=1, border_color="#333333")
+        card2.pack(fill="x", pady=(0, 12))
+        inner2 = ctk.CTkFrame(card2, fg_color="transparent")
+        inner2.pack(fill="x", padx=20, pady=16)
+        row2 = ctk.CTkFrame(inner2, fg_color="transparent")
+        row2.pack(fill="x")
+        ctk.CTkLabel(row2, text="Autres bots", font=("Segoe UI", 15, "bold"),
+                     text_color=FG_DIM).pack(side="left")
+        ctk.CTkLabel(row2, text="BIENTÔT", font=("Segoe UI", 9, "bold"), text_color=FG_DIM,
+                     fg_color="#333333", corner_radius=9, width=68, height=22).pack(side="right", padx=(8, 0))
+        ctk.CTkLabel(inner2, justify="left", text_color="#6f757c", font=("Segoe UI", 11),
+                     text=("D'autres modes du jeu ou autres jeux seront ajoutés ici.\n"
+                           "Chaque bot aura sa propre carte et ses options.")).pack(anchor="w", pady=(6, 10))
+        ctk.CTkButton(inner2, text="Bientôt disponible", height=34, state="disabled",
+                      font=("Segoe UI", 12), fg_color="#333333", hover_color="#333333",
+                      text_color="#6f757c").pack(fill="x")
+
+        # ---------------- quitter
+        ctk.CTkButton(wrap, text="Quitter", width=130, height=32, fg_color="#3a3a3a",
+                      hover_color="#4a4a4a", text_color=FG_DIM,
+                      command=win.destroy).pack(side="bottom", pady=(10, 0))
+
+
 class App:
     def __init__(self, root):
-        import tkinter as tk
-
-        self.tk = tk
         self.root = root
         root.title("Bot Sanctuaire - Tower of God: New World")
+        root.configure(fg_color=BG_WINDOW)
         root.resizable(False, False)
         self.place_mode = False
         self.bot_proc = None
@@ -71,62 +175,91 @@ class App:
 
         cw, ch = GW * CELL, GH * CELL
         self.cw, self.ch = cw, ch
-        self.canvas = tk.Canvas(root, width=cw + 2 * MX, height=ch + 2 * MY, bg="#f5f5f5", highlightthickness=0)
+        self.canvas = tk.Canvas(root, width=cw + 2 * MX, height=ch + 2 * MY,
+                                bg=BG_CARD, highlightthickness=0)
         self.canvas.grid(row=0, column=0, sticky="n")
         self.canvas.bind("<Button-1>", self.on_click)
 
-        panel = tk.Frame(root)
-        panel.grid(row=0, column=1, sticky="n", padx=10, pady=8)
+        panel = ctk.CTkFrame(root, fg_color=BG_WINDOW)
+        panel.grid(row=0, column=1, sticky="n", padx=(14, 16), pady=12)
 
-        tk.Label(panel, text="Carte fixe du jeu - RETOURNEE verticalement (24x54)", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w")
-        tk.Label(panel, text="x = colonne (droite), y = ligne ecran (bas)", fg="#555").grid(row=1, column=0, sticky="w")
-        self.lbl_pos = tk.Label(panel, text="Position : ?", font=("Segoe UI", 10, "bold"), fg="#b00000")
-        self.lbl_pos.grid(row=2, column=0, sticky="w", pady=(8, 0))
-        self.lbl_dist = tk.Label(panel, text="Distance administrateur : ?")
+        ctk.CTkLabel(panel, text="Carte fixe du jeu — RETOURNÉE verticalement (24×54)",
+                     font=("Segoe UI", 12, "bold"), text_color=FG_MAIN,
+                     anchor="w").grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(panel, text="x = colonne (droite), y = ligne écran (bas)",
+                     text_color=FG_DIM, font=("Segoe UI", 10),
+                     anchor="w").grid(row=1, column=0, sticky="w")
+
+        self.lbl_pos = ctk.CTkLabel(panel, text="Position : ?", font=("Segoe UI", 12, "bold"),
+                                    text_color=FG_WARN, anchor="w")
+        self.lbl_pos.grid(row=2, column=0, sticky="w", pady=(10, 0))
+        self.lbl_dist = ctk.CTkLabel(panel, text="Distance administrateur : ?", text_color=FG_DIM,
+                                     font=("Segoe UI", 11), anchor="w")
         self.lbl_dist.grid(row=3, column=0, sticky="w")
-        self.lbl_stam = tk.Label(panel, text="Endurance : ?")
+        self.lbl_stam = ctk.CTkLabel(panel, text="Endurance : ?", text_color=FG_DIM,
+                                     font=("Segoe UI", 11), anchor="w")
         self.lbl_stam.grid(row=4, column=0, sticky="w")
-        self.lbl_cnt = tk.Label(panel, text="Compteurs : ?", justify="left")
+        self.lbl_cnt = ctk.CTkLabel(panel, text="Compteurs : ?", text_color=FG_DIM,
+                                    font=("Segoe UI", 11), anchor="w", justify="left")
         self.lbl_cnt.grid(row=5, column=0, sticky="w")
-        self.lbl_rest = tk.Label(panel, text="Herbes restantes : ?")
+        self.lbl_rest = ctk.CTkLabel(panel, text="Herbes restantes : ?", text_color=FG_DIM,
+                                     font=("Segoe UI", 11), anchor="w")
         self.lbl_rest.grid(row=6, column=0, sticky="w")
-        self.lbl_goal = tk.Label(panel, text="Prochaine cible : ?", justify="left")
+        self.lbl_goal = ctk.CTkLabel(panel, text="Prochaine cible : ?", text_color=FG_DIM,
+                                     font=("Segoe UI", 11), anchor="w", justify="left")
         self.lbl_goal.grid(row=7, column=0, sticky="w")
-        self.lbl_warn = tk.Label(panel, text="", fg="#b00000", justify="left")
+        self.lbl_warn = ctk.CTkLabel(panel, text="", text_color=FG_WARN,
+                                     font=("Segoe UI", 11), anchor="w", justify="left")
         self.lbl_warn.grid(row=8, column=0, sticky="w")
-        self.lbl_bot = tk.Label(panel, text="Bot : arrêté", justify="left")
-        self.lbl_bot.grid(row=9, column=0, sticky="w", pady=(6, 2))
-        self.lbl_mode = tk.Label(panel, text="", fg="#0050a0")
+        self.lbl_bot = ctk.CTkLabel(panel, text="Bot : arrêté", text_color=FG_DIM,
+                                    font=("Segoe UI", 11), anchor="w", justify="left")
+        self.lbl_bot.grid(row=9, column=0, sticky="w", pady=(8, 2))
+        self.lbl_mode = ctk.CTkLabel(panel, text="", text_color=FG_ACCENT,
+                                     font=("Segoe UI", 11), anchor="w", justify="left")
         self.lbl_mode.grid(row=10, column=0, sticky="w")
 
-        bf = tk.Frame(panel)
-        bf.grid(row=11, column=0, sticky="w", pady=8)
-        self.btn_lancer = tk.Button(bf, text="Lancer", width=10, bg="#49d07a", command=self.on_start)
-        self.btn_lancer.grid(row=0, column=0, padx=2)
-        self.btn_stop = tk.Button(bf, text="Arrêter", width=10, bg="#ff8a80", command=self.on_stop)
-        self.btn_stop.grid(row=0, column=1, padx=2)
-        self.btn_place = tk.Button(bf, text="Changer emplacement", command=self.on_place)
-        self.btn_place.grid(row=0, column=2, padx=2)
+        bf = ctk.CTkFrame(panel, fg_color="transparent")
+        bf.grid(row=11, column=0, sticky="w", pady=10)
+        self.btn_lancer = ctk.CTkButton(bf, text="Lancer", width=105, height=36,
+                                        font=("Segoe UI", 12, "bold"),
+                                        fg_color=BTN_GREEN, hover_color=BTN_GREEN_H,
+                                        command=self.on_start)
+        self.btn_lancer.grid(row=0, column=0, padx=(0, 6))
+        self.btn_stop = ctk.CTkButton(bf, text="Arrêter", width=105, height=36,
+                                      font=("Segoe UI", 12, "bold"),
+                                      fg_color=BTN_RED, hover_color=BTN_RED_H,
+                                      command=self.on_stop)
+        self.btn_stop.grid(row=0, column=1, padx=6)
+        self.btn_place = ctk.CTkButton(bf, text="Changer emplacement", width=160, height=36,
+                                       font=("Segoe UI", 12), fg_color=BTN_GRAY,
+                                       hover_color=BTN_GRAY_H, command=self.on_place)
+        self.btn_place.grid(row=0, column=2, padx=(6, 0))
 
-        tk.Label(panel, text="Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
-                             "Changer emplacement : puis clic sur la carte (sol praticable)\n"
-                             "La case B (jaune) = boss (4,5), faite en dernier ; points bleus = itinéraire prévu.",
-                 fg="#666", justify="left").grid(row=12, column=0, sticky="w")
+        ctk.CTkLabel(panel, justify="left", text_color=FG_DIM, font=("Segoe UI", 10),
+                     text=("Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
+                           "Changer emplacement : puis clic sur la carte (sol praticable)\n"
+                           "La case B (jaune) = boss (4,5), fait en dernier ; points bleus = itinéraire.")).grid(
+            row=12, column=0, sticky="w")
 
-        self.logbox = tk.Text(panel, width=58, height=11, font=("Consolas", 8), state="disabled")
-        self.logbox.grid(row=13, column=0, sticky="w", pady=(8, 0))
+        self.logbox = tk.Text(panel, width=58, height=11, font=("Consolas", 9),
+                              state="disabled", bg="#1e1e1e", fg="#c9d1d9",
+                              insertbackground="#c9d1d9", relief="flat",
+                              highlightthickness=1, highlightbackground=BORDER,
+                              highlightcolor=BORDER)
+        self.logbox.grid(row=13, column=0, sticky="w", pady=(10, 0))
 
         # légende (2 lignes)
-        lg = tk.Frame(panel)
-        lg.grid(row=14, column=0, sticky="w", pady=(6, 0))
-        items = ((C_WALL, "mur"), (C_FLOOR, "sol"), (C_GRASS, "herbe a faire"), (C_CLEARED, "herbe passee"),
-                 (C_POS, "position"), (C_BOSS, "B = boss (en dernier)"), (C_PATH, "itineraire"))
+        lg = tk.Frame(panel, bg=BG_WINDOW)
+        lg.grid(row=14, column=0, sticky="w", pady=(8, 0))
+        items = ((C_WALL, "mur"), (C_FLOOR, "sol"), (C_GRASS, "herbe à faire"), (C_CLEARED, "herbe passée"),
+                 (C_POS, "position"), (C_BOSS, "B = boss (en dernier)"), (C_PATH, "itinéraire"))
         for i, (col, lab) in enumerate(items):
             rr, cc = divmod(i, 4)
-            c = tk.Canvas(lg, width=12, height=12, highlightthickness=0)
-            c.create_rectangle(0, 0, 11, 11, fill=col, outline="#333")
+            c = tk.Canvas(lg, width=12, height=12, highlightthickness=0, bg=BG_WINDOW)
+            c.create_rectangle(0, 0, 11, 11, fill=col, outline="#555")
             c.grid(row=rr, column=2 * cc, padx=(6, 2), pady=1)
-            tk.Label(lg, text=lab, font=("Segoe UI", 8)).grid(row=rr, column=2 * cc + 1, sticky="w")
+            tk.Label(lg, text=lab, font=("Segoe UI", 9), bg=BG_WINDOW, fg=FG_DIM).grid(
+                row=rr, column=2 * cc + 1, sticky="w")
 
         self.st = {}
         self.pos = (10, 51)
@@ -212,46 +345,54 @@ class App:
                 c.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill=C_PATH, outline="")
             if path and len(path) >= 2:
                 gx, gy = path[-1]
-                c.create_rectangle(MX + gx * CELL + 1, MY + gy * CELL + 1, MX + (gx + 1) * CELL - 2, MY + (gy + 1) * CELL - 2, outline=C_PATH, width=2)
+                c.create_rectangle(MX + gx * CELL + 1, MY + gy * CELL + 1, MX + (gx + 1) * CELL - 2,
+                                   MY + (gy + 1) * CELL - 2, outline=C_PATH, width=2)
         except Exception:
             pass
         # case du boss : contour jaune + lettre B
         bx, by = MX + BOSS[0] * CELL, MY + BOSS[1] * CELL
         c.create_rectangle(bx, by, bx + CELL - 1, by + CELL - 1, outline=C_BOSS, width=2)
-        c.create_text(bx + CELL // 2, by + CELL // 2 + 1, text="B", font=("Segoe UI", 8, "bold"), fill="#000000")
+        c.create_text(bx + CELL // 2, by + CELL // 2 + 1, text="B", font=("Segoe UI", 8, "bold"),
+                      fill="#000000")
         # position
         px = MX + self.pos[0] * CELL
         py = MY + self.pos[1] * CELL
         c.create_oval(px + 2, py + 2, px + CELL - 3, py + CELL - 3, fill=C_POS, outline="#500000")
         # graduations
         for x in range(0, GW, 2):
-            c.create_text(MX + x * CELL + CELL // 2, MY - 8, text=str(x), font=("Segoe UI", 7))
+            c.create_text(MX + x * CELL + CELL // 2, MY - 8, text=str(x), font=("Segoe UI", 7),
+                          fill=FG_DIM)
         for y in range(0, GH, 2):
-            c.create_text(MX - 9, MY + y * CELL + CELL // 2, text=str(y), font=("Segoe UI", 7))
+            c.create_text(MX - 9, MY + y * CELL + CELL // 2, text=str(y), font=("Segoe UI", 7),
+                          fill=FG_DIM)
 
     def update_labels(self):
         d = self.st
-        self.lbl_pos.config(text=f"Position : ({self.pos[0]}, {self.pos[1]})")
+        self.lbl_pos.configure(text=f"Position : ({self.pos[0]}, {self.pos[1]})")
         ld0 = d.get("last_dist")
-        self.lbl_dist.config(text=f"Distance administrateur : {ld0 if ld0 is not None else '?'}   (attendue pour cette position : {t2.dist_boss(self.pos)})")
-        self.lbl_stam.config(text=f"Endurance : {d.get('stamina')}   Potions : {d.get('potions')}")
+        self.lbl_dist.configure(text=f"Distance administrateur : {ld0 if ld0 is not None else '?'}"
+                                     f"   (attendue pour cette position : {t2.dist_boss(self.pos)})")
+        self.lbl_stam.configure(text=f"Endurance : {d.get('stamina')}   Potions : {d.get('potions')}")
         cnt = d.get("counters") or []
-        self.lbl_cnt.config(text="Compteurs : " + ("  |  ".join(cnt) if cnt else "?"))
-        self.lbl_rest.config(text=f"Herbes restantes : {len(self.targets)} / {len(GRASS)}   (pas : {d.get('steps')})")
+        self.lbl_cnt.configure(text="Compteurs : " + ("  |  ".join(cnt) if cnt else "?"))
+        self.lbl_rest.configure(text=f"Herbes restantes : {len(self.targets)} / {len(GRASS)}"
+                                     f"   (pas : {d.get('steps')})")
         try:
             g, _p = t2.find_path(self.pos, self.targets)
         except Exception:
             g = None
         if g is None:
-            self.lbl_goal.config(text="Prochaine cible : aucune")
+            self.lbl_goal.configure(text="Prochaine cible : aucune")
         else:
             tag = "   (BOSS - en dernier)" if tuple(g) == BOSS else ""
-            self.lbl_goal.config(text=f"Prochaine cible : ({g[0]}, {g[1]}){tag}")
+            self.lbl_goal.configure(text=f"Prochaine cible : ({g[0]}, {g[1]}){tag}")
         ld = d.get("last_dist")
         if ld is not None and not d.get("reset_dist") and int(ld) != t2.dist_boss(self.pos):
-            self.lbl_warn.config(text=f"⚠ Position/distance incohérentes : D lue = {ld}, attendue = {t2.dist_boss(self.pos)} pour ({self.pos[0]}, {self.pos[1]})\n→ Arrête le bot et corrige avec « Changer emplacement ».")
+            self.lbl_warn.configure(text=f"⚠ Position/distance incohérentes : D lue = {ld}, attendue ="
+                                         f" {t2.dist_boss(self.pos)} pour ({self.pos[0]}, {self.pos[1]})\n"
+                                         f"→ Arrête le bot et corrige avec « Changer emplacement ».")
         else:
-            self.lbl_warn.config(text="")
+            self.lbl_warn.configure(text="")
 
     # -------------------------------------------------------- interactions
     def on_click(self, ev):
@@ -261,17 +402,17 @@ class App:
             return
         if self.place_mode:
             if (x, y) not in WALK:
-                self.lbl_mode.config(text="Case non praticable : choisis une case sol/herbe.")
+                self.lbl_mode.configure(text="Case non praticable : choisis une case sol/herbe.")
                 return
             self.place_mode = False
-            self.btn_place.config(relief="raised")
+            self.btn_place.configure(fg_color=BTN_GRAY)
             self.write_mod(new_pos=(x, y), reset_dist=True)
-            self.lbl_mode.config(text=f"Emplacement corrigé : ({x}, {y}).")
+            self.lbl_mode.configure(text=f"Emplacement corrigé : ({x}, {y}).")
             self.redraw()
             self.update_labels()
             return
         if (x, y) not in GRASS:
-            self.lbl_mode.config(text="Seules les cases herbes (vert/brun) sont cliquables.")
+            self.lbl_mode.configure(text="Seules les cases herbes (vert/brun) sont cliquables.")
             return
         if (x, y) in self.targets:
             self.targets.discard((x, y))
@@ -280,20 +421,21 @@ class App:
             self.targets.add((x, y))
             msg = f"({x}, {y}) remise disponible (vert)."
         self.write_mod(new_targets=self.targets)
-        self.lbl_mode.config(text=msg)
+        self.lbl_mode.configure(text=msg)
         self.redraw()
         self.update_labels()
 
     def on_place(self):
         self.place_mode = not self.place_mode
-        self.btn_place.config(relief="sunken" if self.place_mode else "raised")
-        self.lbl_mode.config(text="Mode placement : clique la case où se trouve le perso." if self.place_mode else "")
+        self.btn_place.configure(fg_color=BTN_BLUE if self.place_mode else BTN_GRAY)
+        self.lbl_mode.configure(text="Mode placement : clique la case où se trouve le perso."
+                              if self.place_mode else "")
 
     def on_start(self):
         if self.bot_proc is not None and self.bot_proc.poll() is None:
             return
         if self.place_mode:
-            self.lbl_mode.config(text="Termine d'abord le placement.")
+            self.lbl_mode.configure(text="Termine d'abord le placement.")
             return
         try:
             STOPFILE.unlink(missing_ok=True)
@@ -303,45 +445,52 @@ class App:
         self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "sanctuary.py"), "--resume"],
                                          cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
                                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-        self.lbl_mode.config(text=f"Bot lancé (pid {self.bot_proc.pid}).")
+        self.lbl_mode.configure(text=f"Bot lancé (pid {self.bot_proc.pid}).")
 
     def on_stop(self):
         try:
             STOPFILE.write_text("stop", encoding="ascii")
-            self.lbl_mode.config(text="Arrêt demandé (le bot s'arrête à la fin du pas en cours).")
+            self.lbl_mode.configure(text="Arrêt demandé (le bot s'arrête à la fin du pas en cours).")
         except Exception as e:  # noqa: BLE001
-            self.lbl_mode.config(text=f"Erreur arrêt : {e}")
+            self.lbl_mode.configure(text=f"Erreur arrêt : {e}")
 
     # ------------------------------------------------------------ polling
     def poll(self):
         try:
             self.load_state()
-            sig = (tuple(self.st.get("pos", [])), len(self.targets), self.st.get("rev"), self.st.get("last_dist"),
-                   tuple(self.st.get("counters") or []), self.st.get("stamina"), self.st.get("potions"), self.st.get("steps"),
+            sig = (tuple(self.st.get("pos", [])), len(self.targets), self.st.get("rev"),
+                   self.st.get("last_dist"), tuple(self.st.get("counters") or []),
+                   self.st.get("stamina"), self.st.get("potions"), self.st.get("steps"),
                    tuple(self.st.get("goal") or []), tuple(self.st.get("cap") or []))
             if sig != self._last_sig:
                 self._last_sig = sig
                 self.redraw()
                 self.update_labels()
             running = self.bot_proc is not None and self.bot_proc.poll() is None
-            self.lbl_bot.config(text=f"Bot : {'EN COURS (pid %d)' % self.bot_proc.pid if running else 'arrêté'}",
-                                fg="#007a00" if running else "#666")
-            self.btn_lancer.config(state="disabled" if running else "normal")
+            self.lbl_bot.configure(text=f"Bot : {'EN COURS (pid %d)' % self.bot_proc.pid if running else 'arrêté'}",
+                                   text_color=FG_OK if running else FG_DIM)
+            self.btn_lancer.configure(state="disabled" if running else "normal")
             try:
                 lines = LOGFILE.read_text(encoding="utf-8", errors="replace").splitlines()[-11:]
                 ltxt = "\n".join(lines)
                 if ltxt != self._last_log:
                     self._last_log = ltxt
-                    self.logbox.config(state="normal")
+                    self.logbox.configure(state="normal")
                     self.logbox.delete("1.0", "end")
                     self.logbox.insert("end", ltxt)
                     self.logbox.see("end")
-                    self.logbox.config(state="disabled")
+                    self.logbox.configure(state="disabled")
             except Exception:
                 pass
         except Exception:
             pass
         self.root.after(600, self.poll)
+
+
+def open_sanctuary():
+    root = ctk.CTk()
+    App(root)
+    root.mainloop()
 
 
 def main():
@@ -355,10 +504,10 @@ def main():
             return 0
         except Exception:
             pass
-    import tkinter as tk
-    root = tk.Tk()
-    App(root)
-    root.mainloop()
+    ctk.set_appearance_mode("dark")
+    win = ctk.CTk()
+    BotMenu(win, open_sanctuary)
+    win.mainloop()
     return 0
 
 
