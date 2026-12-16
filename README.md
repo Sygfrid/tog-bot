@@ -63,7 +63,7 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
   combat), avec les conditions suivantes :
   - fenêtre du jeu en **558 × 992** (zone cliente, réglage par défaut) et **mise à l'échelle
     Windows à 100 %** (les coordonnées et les templates sont calibrés pour cette taille) ;
-  - clavier **AZERTY** (touches ZQSD). Sur un autre clavier, adapte `KEYS` dans `togbot.py` ;
+  - clavier **AZERTY** (touches ZQSD). Sur un autre clavier, adapte `KEYS` dans `src/togbot.py` ;
   - une **résolution d'écran** suffisante pour afficher la fenêtre du jeu et celle du bot.
 - **Droits administrateur** : la fenêtre du bot se relance d'elle-même en administrateur
   (accepte l'invite **UAC**) pour pouvoir envoyer les clics et les touches au jeu.
@@ -79,7 +79,7 @@ quelques templates d'interface et de l'OCR pour lire le HUD.
 cd E:\Bot\TOG
 
 # 2. Installe les dépendances Python
-pip install -r requirements.txt
+pip install -r src/requirements.txt
 ```
 
 Les dépendances sont : `opencv-python`, `numpy`, `mss`, `pyautogui`, `pillow` et
@@ -96,7 +96,7 @@ Les données nécessaires sont déjà dans le dépôt :
 
 1. Lance le jeu, entre dans le **Sanctuaire** et choisis ta difficulté **manuellement**.
    Attends d'être sur la carte, personnage posé sur une case (pas en combat, pas de popup).
-2. Double-clique sur **`Lancer_Bot_Sanctuaire.bat`** (ou lance `python tog_gui.py`).
+2. Double-clique sur **`Lancer_Bot_Sanctuaire.bat`** (ou lance `python src/tog_gui.py`).
    Accepte l'**UAC** : la fenêtre **« Bot Sanctuaire - Tower of God: New World »** s'ouvre.
 3. **Vérifie le point rouge** sur la carte : il doit être sur la case où se trouve ton
    personnage. S'il est décalé : clique **« Changer emplacement »** puis clique la case
@@ -141,7 +141,7 @@ Les données nécessaires sont déjà dans le dépôt :
 
 ### Les boutons
 
-- **Lancer** : démarre le bot (`togbot2.py --resume`) dans le dossier du bot.
+- **Lancer** : démarre le bot (`src/togbot2.py --resume`) dans le dossier du bot.
 - **Arrêter** : écrit `refs/stop.txt` ; le bot s'arrête proprement après le pas en cours.
 - **Changer emplacement** : passe en mode placement ; clique ensuite la case du sol où se
   trouve réellement le personnage. La position est corrigée et la distance relue.
@@ -215,16 +215,16 @@ Pour un usage avancé (terminal **administrateur** de préférence ; sans admin,
 de passer par `tools/admin_agent.py`, voir plus bas) :
 
 ```powershell
-python togbot2.py --resume                 # reprend l'état sauvegardé (ce que fait le bouton Lancer)
-python togbot2.py --resume --force         # continue même si les compteurs sont pleins (ex. finir le boss)
-python togbot2.py --resume --max-steps 50  # limite le nombre de pas
-python togbot2.py --resume --max-minutes 10
-python togbot2.py --start 10 51            # nouvelle partie depuis (x, y) (état neuf, sans --resume)
-python togbot2.py --reset-state            # supprime l'état avant de démarrer
-python togbot2.py --selftest               # affiche les compteurs de carte (420 herbes, 746 marchables) et quitte
+python src/togbot2.py --resume                 # reprend l'état sauvegardé (ce que fait le bouton Lancer)
+python src/togbot2.py --resume --force         # continue même si les compteurs sont pleins (ex. finir le boss)
+python src/togbot2.py --resume --max-steps 50  # limite le nombre de pas
+python src/togbot2.py --resume --max-minutes 10
+python src/togbot2.py --start 10 51            # nouvelle partie depuis (x, y) (état neuf, sans --resume)
+python src/togbot2.py --reset-state            # supprime l'état avant de démarrer
+python src/togbot2.py --selftest               # affiche les compteurs de carte (420 herbes, 746 marchables) et quitte
 ```
 
-L'interface graphique lance toujours `python togbot2.py --resume` : elle utilise donc
+L'interface graphique lance toujours `python src/togbot2.py --resume` : elle utilise donc
 l'état courant (position, cases vertes/brunes, compteurs).
 
 ---
@@ -233,12 +233,14 @@ l'état courant (position, cases vertes/brunes, compteurs).
 
 ```
 E:\Bot\TOG\
-├─ Lancer_Bot_Sanctuaire.bat   Raccourci de lancement (lance tog_gui.py avec pythonw)
-├─ tog_gui.py                  Interface graphique (tkinter) + relance UAC
-├─ togbot2.py                  Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
-├─ togbot.py                   Socle : capture/OCR HUD, templates, résolution des combats/popups
-├─ requirements.txt            Dépendances Python
+├─ Lancer_Bot_Sanctuaire.bat   Raccourci de lancement (lance src/tog_gui.py avec pythonw)
 ├─ README.md                   Ce document
+├─ AGENTS.md                   Instructions projet pour les agents de développement
+├─ src/                        Code du bot
+│  ├─ tog_gui.py               Interface graphique (tkinter) + relance UAC
+│  ├─ togbot2.py               Bot Sanctuaire : carte fixe, BFS, déplacements, combats, recharge
+│  ├─ togbot.py                Socle : capture/OCR HUD, templates, résolution des combats/popups
+│  └─ requirements.txt         Dépendances Python
 ├─ refs/
 │  ├─ templates/*.png          Templates d'interface (boutons, popups, titres…)
 │  ├─ sanctuary_textassets/
@@ -248,15 +250,17 @@ E:\Bot\TOG\
 │  ├─ bot.log                  (généré) journal complet
 │  ├─ stop.txt                 (généré) demande d'arrêt
 │  └─ unknown/                 (généré) captures des écrans non reconnus / diagnostics
-└─ tools/
-   ├─ tog_state.py             Capture de la fenêtre du jeu, OCR, lecture du HUD
-   ├─ capture_window.py        Capture de la zone cliente d'une fenêtre (mss)
-   ├─ focus_window.py          Mise au premier plan de la fenêtre du jeu
-   ├─ admin_agent.py / admin_client.py   (optionnel) agent élevé pour piloter sans être admin
-   ├─ bot_status.py            Résumé rapide de l'état (ligne de commande)
-   ├─ draw_fixed_map_flip.py   Génère l'image de la carte retournée
-   ├─ scene_tree6.py           Ré-extrait les herbes depuis les bundles Unity du jeu
-   └─ localize2.py             Outil de localisation par sondes (développement)
+├─ tools/
+│  ├─ tog_state.py             Capture de la fenêtre du jeu, OCR, lecture du HUD
+│  ├─ capture_window.py        Capture de la zone cliente d'une fenêtre (mss)
+│  ├─ focus_window.py          Mise au premier plan de la fenêtre du jeu
+│  ├─ admin_agent.py / admin_client.py   (optionnel) agent élevé pour piloter sans être admin
+│  ├─ bot_status.py            Résumé rapide de l'état (ligne de commande)
+│  ├─ draw_fixed_map_flip.py   Génère l'image de la carte retournée
+│  ├─ scene_tree6.py           Ré-extrait les herbes depuis les bundles Unity du jeu
+│  └─ localize2.py             Outil de localisation par sondes (développement)
+├─ legacy/                     Anciens prototypes non utilisés
+└─ maps/                       (généré) images de la carte
 ```
 
 `refs/bot2_state.json`, les journaux, captures et `refs/admin_token.txt` sont générés
@@ -275,22 +279,22 @@ captures d'écran).
 | `AUCUNE cible atteignable` | Les cases vertes restantes sont inaccessibles (mur/erreur de position) : corrige l'emplacement ou éteins-les. |
 | `popup rencontre bloqué` | Le popup n'a pas réagi aux clics (tentatives Espace / clic centre / Entrée / Échap incluses) : ferme-le à la main, regarde `refs/unknown/`, relance. |
 | `ECRAN INCONNU` | Écran non prévu : capture dans `refs/unknown/unknown_*.png`, le bot tente un clic sur un bouton texte ou au centre ; complète au besoin. |
-| Rien ne s'ouvre après le `.bat` | `pythonw` absent du `PATH` : installe Python avec l'option « Add python.exe to PATH », ou lance `python tog_gui.py` en ligne de commande. |
+| Rien ne s'ouvre après le `.bat` | `pythonw` absent du `PATH` : installe Python avec l'option « Add python.exe to PATH », ou lance `python src/tog_gui.py` en ligne de commande. |
 | Les touches ne répondent pas dans le jeu | Refuse l'UAC → relance et accepte l'invite ; ou le jeu n'a pas le focus (le bot le refocalise à chaque touche). |
 | La fenêtre du bot dit « Position/distance incohérentes » | Tu viens de déplacer le personnage sans corriger l'emplacement, ou le jeu n'est pas sur la carte. |
-| `ModuleNotFoundError` | `pip install -r requirements.txt` dans le même Python que celui qui lance le bot. |
+| `ModuleNotFoundError` | `pip install -r src/requirements.txt` dans le même Python que celui qui lance le bot. |
 | Le bot ne trouve pas la fenêtre du jeu | Le processus doit s'appeler `tog.exe` (lanceur Netmarble). Sinon adapte `find_window(None, "tog.exe")` dans `tools/tog_state.py`. |
 
 **Utilisation sans droits admin (optionnel, développé pour le débogage)** : lance
 `tools/admin_agent.py` en administrateur (il crée `refs/admin_token.txt` et
-`refs/admin_agent_ready.txt`, port 50557) ; `togbot.py` bascule alors automatiquement sur
+`refs/admin_agent_ready.txt`, port 50557) ; `src/togbot.py` bascule alors automatiquement sur
 cet agent élevé quand il n'est pas admin. Pour un usage normal, l'interface graphique se
 relance d'elle-même en admin, rien d'autre n'est à faire.
 
-**Réglages utiles** (dans `togbot.py` / `togbot2.py`) :
+**Réglages utiles** (dans `src/togbot.py` / `src/togbot2.py`) :
 - `SETTLE` (0,80 s) : temps d'attente après un appui clavier avant de lire le HUD ;
 - `THR` (0,70) : seuil de correspondance des templates ;
-- `SLEEP`/pauses dans `refs` : voir les constantes en tête de `togbot.py`.
+- `SLEEP`/pauses dans `refs` : voir les constantes en tête de `src/togbot.py`.
 
 ---
 

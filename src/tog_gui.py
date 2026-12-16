@@ -20,12 +20,13 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
 REF = ROOT / "refs"
 SFILE = REF / "bot2_state.json"
 STOPFILE = REF / "stop.txt"
 LOGFILE = REF / "bot.log"
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(SRC))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import togbot2 as t2  # noqa: E402
@@ -299,7 +300,7 @@ class App:
         except Exception:
             pass
         out = open(REF / "run_gui.out", "ab")
-        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(ROOT / "togbot2.py"), "--resume"],
+        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "togbot2.py"), "--resume"],
                                          cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
                                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         self.lbl_mode.config(text=f"Bot lancé (pid {self.bot_proc.pid}).")

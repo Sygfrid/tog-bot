@@ -64,9 +64,7 @@ tools/ocr_image.py
 tools/test_*.py
 
 # Anciens prototypes non utilises par le bot actuel
-tog_filter.py
-tog_map.py
-vision_nav.py
+legacy/
 maps/
 NOTES.md
 
