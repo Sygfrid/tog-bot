@@ -42,14 +42,25 @@ STOP_FILE = REF / "stop_tower.txt"
 LOG_FILE = REF / "tower.log"
 
 THR = 0.75
+COARSE_THR = 0.65   # passe 1 de detect() (demi-resolution) : bruit jeu <=0.53,
+                    # vrais ecrans >=0.96 -> 0.65 = marge des deux cotes
 SCALES = (0.9, 1.0, 1.1)
 CLICK_COOLDOWN = 2.5     # sec entre deux clics auto (evite le spam pendant les transitions)
 
 
 class TowerBot:
-    def __init__(self, no_input: bool = False):
+    def __init__(self, no_input: bool = False, max_minutes: float = 0.0):
         self.io = tb.Bot(argparse.Namespace(resume=False))   # click / key / focus
         self.no_input = no_input
+        self.max_minutes = max_minutes   # 0 = pas de limite ; auto-stop interne
+        self._t_run = None               # instant du demarrage (pour max_minutes)
+        self._last_save = 0.0            # throttle ecritures etat (fps)
+        self._trans_t0 = 0.0             # debut du fade noir en cours (0 = pas de fade)
+        self._last_trans_log = 0.0       # log throttled transition noire
+        self._last_head_log = 0.0        # log throttled suivi tete/corps nu (v3)
+        self._last_target_log = 0.0      # log throttled « cible boost » (diag s53)
+        self._boost_f = 0                # compteur frames pour le throttle boosts
+        self._boost_cache = []           # resultat detect_boosts (1 frame sur 2)
         self.tpl = self._load_templates()
         self.phase = "unknown"
         self.runs = 0
@@ -62,6 +73,9 @@ class TowerBot:
         self._prev = None
         self._last_diff_log = 0.0
         self._last_dbg = 0.0
+        self._fps_n = 0          # frames de jeu depuis le dernier log fps
+        self._fps_proc = 0.0     # temps cumule play_step (s)
+        self._fps_log_t = 0.0    # instant du dernier log fps
         # politique « clic = flip » (voir play_step)
         self.target_x = None
         self.last_cx = None
@@ -77,10 +91,10 @@ class TowerBot:
         self._jump_n = 0          # sauts de suivi consecutifs (dx>45) — fix teleport
         self._anchor_stale = False # frames perdues depuis la derniere MAJ de l'ancre
         self._last_jump_log = 0.0 # throttling du log « saut de suivi rejeté »
-        self._last_tpl_log = 0.0  # throttling du log « rescue template perso »
         self._stuck = 0   # frames d'affilée sans déplacement horizontal (perso vu mais figé)
         self._saw_move = False  # le perso a-t-il DEJA bouge dans l'episode de detection ?
         self._lost = 0    # frames d'affilée sans détection du perso
+        self._last_seen_t = 0.0  # instant de la derniere détection perso (perdu indep. du fps)
         self._score_done = False  # OCR des resultats fait pour la partie en cours ?
         # hystérésis anti-zigzag : la cible est tenue 0.6 s (pas de zigzag) ;
         # le bord n'a PLUS d'hystérésis (zone morte = mort), juste un cooldown.
@@ -95,6 +109,8 @@ class TowerBot:
         self._static_n = 0
         self._static_x = None
         self._static_y = None
+        self._static_t0 = 0.0    # début du gel du blob (figé indep. du fps)
+        self._fige_logged = False
         # calibration : sauvegarde throttlee de frames de jeu (si TOG_TOWER_FRAMES)
         self._fc = 0
         self._last_fs = 0.0
@@ -135,6 +151,33 @@ class TowerBot:
 
     def stopped(self) -> bool:
         return STOP_FILE.exists()
+
+    def _time_up(self) -> bool:
+        """[AUTO-STOP 2026-12-17] Arret interne apres max_minutes : les jobs
+        Start-Sleep externes ont Coupe s45 (92s au lieu de 180) et s46 (6s au
+        lieu de 300) -> stop.txt ecrit tot, bot tue. L'auto-stop est cote bot,
+        fiable, et ne laisse aucun processus orphelin."""
+        if self.max_minutes <= 0 or self._t_run is None:
+            return False
+        el = time.time() - self._t_run
+        if el >= self.max_minutes * 60:
+            self.log(f"duree max atteinte ({self.max_minutes:.1f} min) -> stop")
+            return True
+        return False
+
+    def _is_black_transition(self, img) -> bool:
+        """[TRANSITION 2026-12-17] Fade au NOIR entre les runs (s47 : 5 frames
+        sur 48, ~10% du temps) : le masque est alors aveugle (0 pixel colore)
+        et le bot comptait des PERDU a tort + flipyait a l'aveugle pour rien.
+        Mesures s47 : frames noires lum 45-51 + ~0 pixels ; jeu lum 60-78 +
+        1471-3667 pixels brique. Double garde a l'echelle 1/4 (~19 px brique
+        pour un perso debout) : lum > 55 OU >= 50 pixels brique => PAS noir."""
+        small = cv2.resize(img, None, fx=0.25, fy=0.25)
+        if cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).mean() > 55.0:
+            return False
+        b, g, r = [small[:, :, i].astype(np.int16) for i in range(3)]
+        bricks = int(((r > 128) & (r - g > 40) & (r - b > 45)).sum())
+        return bricks < 50
 
     def match(self, img, name: str):
         """Retourne (score, x, y) du meilleur match du template name (echelles multiples)."""
@@ -203,6 +246,9 @@ class TowerBot:
         self._static_n = 0
         self._static_x = None
         self._static_y = None
+        self._static_t0 = 0.0
+        self._fige_logged = False
+        self._last_seen_t = time.time()   # « perdu » mesuré depuis le début du run
 
     def _read_score(self, img):
         """OCR de l'ecran de resultats : lit « Hauteur finale » (score de la partie).
@@ -239,22 +285,49 @@ class TowerBot:
 
     # --------------------------------------------------------------- phases
     def detect(self, img):
-        """Retourne (phase, (x,y) ou None). Phases : title / results / playing / unknown."""
-        if "tower_result" in self.tpl:
-            sc, cx, cy = self.match(img, "tower_result")
-            if sc >= THR:
-                return "results", (cx, cy)
-        if "tower_launch" in self.tpl:
-            sc, cx, cy = self.match(img, "tower_launch")
-            if sc >= THR:
-                return "title", (cx, cy)
-        if "tower_restart" in self.tpl:
-            sc, cx, cy = self.match(img, "tower_restart")
-            if sc >= THR:
-                return "results", (cx, cy)
-        if self.tpl:
+        """Retourne (phase, (x,y) ou None). Phases : title / results / playing / unknown.
+
+        [FAST PHASE 2026-12-17] Goulot mesure : en JEU, detect() coutait 75 ms/frame
+        (3 templates x 3 echelles = 9 matchTemplate PLEINE RESOLUTION qui ne matchent
+        jamais -> on rend « playing » a tort et a travers). Le bot tournait a 4,5 fps
+        et perdait le perso entre 2 frames.
+        Passe 1 « coarse » : frame entiere reducee a 1/2 (aire /4), echelle 1.0 seule,
+        3 matchTemplates legers. Si RIEN n'atteint COARSE_THR (cas normal en jeu) ->
+        « playing » immediat. Si un template est proche -> passe 2 = match() exact
+        original (position precise, seuil THR). Les ecrans reels (results/title)
+        marquent bien au-dessus de COARSE_THR meme a demi-resolution (gros elements
+        UI) ; le risque restant est un faux « playing » -> le flip « perdu » a l'aveugle
+        reste le filet, et le watchdog relance."""
+        phase_tpls = [n for n in ("tower_result", "tower_launch", "tower_restart")
+                      if n in self.tpl]
+        if not phase_tpls:
+            return ("unknown", None) if not self.tpl else ("playing", None)
+        # --- passe 1 : coarse (demi-resolution, echelle 1.0) ---
+        small = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+        gs = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        close = False
+        for name in phase_tpls:
+            tpl = self.tpl[name]
+            tw, th = int(tpl.shape[1] * 0.5), int(tpl.shape[0] * 0.5)
+            if tw < 8 or th < 8 or tw > gs.shape[1] or th > gs.shape[0]:
+                continue
+            t = cv2.resize(tpl, (tw, th))
+            res = cv2.matchTemplate(gs, t, cv2.TM_CCOEFF_NORMED)
+            if cv2.minMaxLoc(res)[1] >= COARSE_THR:
+                close = True
+                break
+        if not close:
             return "playing", None
-        return "unknown", None
+        # --- passe 2 : confirmation pleine resolution (code original) ---
+        for name, phase in (("tower_result", "results"),
+                            ("tower_launch", "title"),
+                            ("tower_restart", "results")):
+            if name not in self.tpl:
+                continue
+            sc, cx, cy = self.match(img, name)
+            if sc >= THR:
+                return phase, (cx, cy)
+        return "playing", None
 
     # --------------------------------------------------------------- jeu
     def detect_platforms(self, img):
@@ -263,48 +336,184 @@ class TowerBot:
         - 'gray'  : marche GRISE sure (A VISER) — froid B>G>R ~(143,153,193) ;
         - 'brown' : marche MARRON qui CASSE (A EVITER) — chaud R>G>B ~(129,105,99)
           (weakboard ; demande utilisateur 2026-12-16).
-        Discriminant = ordre des canaux : sol = froid (B max), marron = chaud (R max)."""
-        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        - 'pike'  : marche grise COUVERTE DE PICS (A EVITER) — rangée de pointes
+          grises 6-14px alignées au-dessus (crop user 2026-12-17) ; atterrir dessus
+          = dégâts. Jamais visée, ne compte pas comme colonne couverte.
+        - 'other' : decor (trampoline violet, fusee, ...) — jamais vise.
+        Discriminant = ordre des canaux : sol = froid (B max), marron = chaud (R max).
+        [PETITES 2026-12-17] wmin 35 -> 15 : les micro-plateformes (crop user :
+        15-18px, tiers superieur plus clair) etaient ratees. Garde « haut clair »
+        + remplissage >0.6 pour les w<35 (fragments de decor ecartes)."""
+        # [FAST 2026-12-17] HSV + masques limites a la ROI utile (lignes 160..899) :
+        # ~25% de pixels en moins (17.5 -> ~13 ms/frame). Les lignes hors ROI etaient
+        # remises a zero apres coup — meme resultat, moins de calcul.
+        Y0, Y1 = 160, 900
+        sub = img[Y0:Y1]
+        hsv = cv2.cvtColor(sub, cv2.COLOR_BGR2HSV)
         gray = cv2.inRange(hsv, (0, 0, 110), (180, 70, 255))     # dalles grises
         tan = cv2.inRange(hsv, (10, 60, 90), (35, 200, 230))     # dalles bois (tan)
         m = cv2.bitwise_or(gray, tan)
-        m[:160, :] = 0          # HUD du haut
-        m[900:, :] = 0          # sol / HUD du bas
         n, lab, st, cent = cv2.connectedComponentsWithStats(m, 8)
+
+        # [PICS 2026-12-17] passe 1 : rangées de pointes. Mesure s51 (play_023/
+        # 024/054/055/056/057) : 5 pointes 7x16, espacees ~14px, meme y (+-2px),
+        # remplissage >0.3. Une rangée = 3+ pointes alignees (y +-4px, espacement
+        # <25px) -> plateformes dont le sommet est juste sous la rangée = pike.
+        pointes = []
+        for i in range(1, n):
+            x, y, w, h, area = st[i]
+            if 3 <= w <= 14 and 8 <= h <= 22 and area > 0.3 * w * h:
+                pointes.append((float(x), float(y)))
+        pointes.sort(key=lambda p: p[1])
+        rows = []                       # (x_min, x_max, y_top) par rangée alignée
+
+        def row_ok(xs):
+            # espacement SERRE 8-20px : vraies pointes mesurees ~14px reguliers ;
+            # des fragments de dalleauraient des ecarts irreguliers -> rangée rejetee.
+            gaps = [b - a for a, b in zip(xs, xs[1:])]
+            return bool(gaps) and all(8 <= g <= 20 for g in gaps)
+
+        cur = [pointes[0]] if pointes else []
+        for p in pointes[1:]:
+            if p[1] - cur[0][1] <= 4:
+                cur.append(p)
+            else:
+                if len(cur) >= 3 and row_ok(sorted(q[0] for q in cur)):
+                    xs = sorted(q[0] for q in cur)
+                    rows.append((xs[0], xs[-1] + 14, cur[0][1]))
+                cur = [p]
+        if len(cur) >= 3:
+            xs = sorted(q[0] for q in cur)
+            if row_ok(xs):
+                rows.append((xs[0], xs[-1] + 14, cur[0][1]))
+
         out = []
         for i in range(1, n):
             x, y, w, h, area = st[i]
-            if 35 <= w <= 170 and 10 <= h <= 34 and area > 0.5 * w * h:
-                mi = (lab == i)
-                mean = img[mi].mean(0)          # BGR moyen du blob
-                bb, gg, rr = float(mean[0]), float(mean[1]), float(mean[2])
-                # Classification STRICTE (user 2026-12-17) : on ne vise QUE les
-                # dalles grises froides (palette board : B>G>R, B-R modere,
-                # RGB ~(143,153,193) + reflet (191,199,225)).
-                # - 'brown' : chaud R max (R>G, R>B+15) -> CASSE, a eviter ;
-                # - 'gray'  : froid B max, G entre B et R -> A VISER ;
-                # - 'other' : tout le reste (trampoline violet B-G>70, fusee
-                #   rouge/orange, decor) -> JAMAIS vise (les bonus = opportuns,
-                #   « trop compliqué de faire viser les bonus » — user).
-                if rr > gg and rr > bb + 15:
-                    kind = "brown"
-                elif bb >= gg >= rr - 5 and 12 <= bb - rr <= 100 and bb - gg <= 70:
-                    kind = "gray"
-                else:
-                    kind = "other"
-                out.append((float(cent[i][0]), float(y + h // 2), float(w), kind))
+            if not (15 <= w <= 170 and 10 <= h <= 34 and area > 0.5 * w * h):
+                continue
+            if w <= 14 and h <= 22:
+                continue                # (garde) pointes de pics, pas des dalles
+            mi = (lab == i)
+            if w < 35:
+                # micro-plateforme : signature « tiers superieur plus clair »
+                # (crop user : haut RGB 186-199,218-225 > bas 120-130,165-177).
+                # Sans ça, les fragments de decor passent. Remplissage plus strict.
+                px = sub[mi]
+                npx = len(px)
+                if npx < 30 or area <= 0.6 * w * h:
+                    continue
+                if px[:npx // 3].mean(0)[2] - px[2 * npx // 3:].mean(0)[2] < 15:
+                    continue
+            mean = sub[mi].mean(0)          # BGR moyen du blob
+            bb, gg, rr = float(mean[0]), float(mean[1]), float(mean[2])
+            # Classification STRICTE (user 2026-12-17) : on ne vise QUE les
+            # dalles grises froides (palette board : B>G>R, B-R modere,
+            # RGB ~(143,153,193) + reflet (191,199,225)).
+            # - 'brown' : chaud R max (R>G, R>B+15) -> CASSE, a eviter ;
+            # - 'gray'  : froid B max, G entre B et R -> A VISER ;
+            # - 'other' : tout le reste (trampoline violet B-G>70, fusee
+            #   rouge/orange, decor) -> JAMAIS vise (les bonus = opportuns,
+            #   « trop compliqué de faire viser les bonus » — user).
+            if rr > gg and rr > bb + 15:
+                kind = "brown"
+            elif bb >= gg >= rr - 5 and 12 <= bb - rr <= 100 and bb - gg <= 70:
+                kind = "gray"
+            else:
+                kind = "other"
+            # [PICS] rangée de pointes juste au-dessus du sommet => marche piégeuse
+            for (px0, px1, py_top) in rows:
+                if (py_top >= y - 26 and py_top <= y + 8
+                        and px0 < x + w + 20 and px1 > x - 20):
+                    kind = "pike"
+                    break
+            out.append((float(cent[i][0]), float(Y0 + y + h // 2), float(w), kind))
+
+        # [PICS 2026-12-17] une rangée de pointes = piege A ELLE-MEME : pas de
+        # dalle grise sous les pointes (base sombre V 62-77 invisible au masque —
+        # verifie play_023 : pointes y=427, fond nu en dessous). La rangée est
+        # donc émise directement comme plateforme 'pike' : jamais visée, ne
+        # couvre jamais la colonne. Les pointes seules (w<=14) etaient sinon
+        # invisibles -> le perso pouvait atterrir dessus sans que le bot le sache.
+        for (px0, px1, py_top) in rows:
+            out.append(((px0 + px1) / 2.0, float(Y0 + py_top + 8),
+                        float(px1 - px0), "pike"))
+        return out
+
+    def detect_boosts(self, img):
+        """[BOOSTS 2026-12-17 — user : « mettre le trampoline, fusée et banane en
+        tant que cible »] Détection par couleur, masques validés sur les 60 frames
+        s51 + vignettes utilisateur (montage 6 crops) :
+        - 'trampoline' : violet B-G>70 (RGB ~148-203,75-121,184-223) ; 89 blobs
+          s51, ~65x16, statique (posée sur la tour) -> rebond puissant ;
+        - 'fusee' : rouge vif r-g>110 (RGB ~199,79,82 ; sprite 216,48,24) ; 76
+          blobs s51, ~17x31 vertical, MOBILE (vole vers le haut) ;
+        - 'banane' : or r>170,g>130,r-b>70,g-b>40 (RGB ~229,173,89 = vignette 3) ;
+          389 blobs s51, ~15-35px, posée sur les plateformes (collecte).
+        Exclusifs du perso : corps brique r-g 78-99 (<110), tête r-g 24-29,
+        flamme r-g~80, dalles tan r<170. Retourne [(cx, cy, w, kind)]."""
+        Y0, Y1, x0 = 160, 900, 15
+        sub = img[Y0:Y1, x0:img.shape[1] - 15]
+        b, g, r = [sub[:, :, i].astype(np.int16) for i in range(3)]
+        out = []
+
+        def scan(mask, amin, amax, wmin, wmax, hmin, hmax, kind):
+            n, _l, st, cent = cv2.connectedComponentsWithStats(
+                (mask.astype(np.uint8)) * 255, 8)
+            for i in range(1, n):
+                x, y, w, h, area = st[i]
+                if amin <= area <= amax and wmin <= w <= wmax and hmin <= h <= hmax:
+                    out.append((float(x0 + cent[i][0]),
+                                float(Y0 + y + h // 2), float(w), kind))
+
+        scan((b - g > 70) & (b > 110) & (r > 80),
+             60, 3000, 15, 120, 6, 40, "trampoline")
+        # fusée : verticale (h>w) pour ecarter les fragments carrés de décor
+        fm = (r > 140) & (r - g > 110) & (b < 110)
+        n, _l, st, cent = cv2.connectedComponentsWithStats(
+            (fm.astype(np.uint8)) * 255, 8)
+        for i in range(1, n):
+            x, y, w, h, area = st[i]
+            if (40 <= area <= 2000 and 5 <= w <= 40 and 8 <= h <= 60
+                    and h > w):
+                out.append((float(x0 + cent[i][0]),
+                            float(Y0 + y + h // 2), float(w), "fusee"))
+        scan((r > 170) & (g > 130) & (b < 130) & (r - b > 70) & (g - b > 40),
+             40, 2000, 10, 60, 8, 40, "banane")
         return out
 
     def detect_char(self, img):
-        """Personnage = « petit bonhomme rouge a la lance » (couleur in-game confirmee
-        par crop utilisateur 2026-12-16 : RGB ~(190,100,75) rouge brique, silhouette
-        verticale). Retourne (x, y, aire) ou None.
+        """Suivi du perso v3 (user 2026-12-17) : « on suit la tete qui est marron,
+        rien n'est de la meme couleur ». Retourne (x, y, aire) ou None.
 
-        Le masque STRICT isole cette couleur : b<120 ecarte la fleur rose
-        (240,128,128), r>145 ecarte les decors rouges sombres (120,24,24). On privi-
-        legie le blob le plus proche de la derniere position (continuite temporelle),
-        SANS fallback elargi (il verrouillait un decor -> faux sauts -> chute cote).
-        Une 2e passe permissive (occlusion) rattrape le perso mal eclaire."""
+        Constats (frames s50 + crops utilisateur) :
+        - refs/templates_tower/perso_etire.png = LA FUSEE, pas le perso -> plus
+          AUCUN template dans la detection. L'arbitre v2 « confirmait » (>=0.78)
+          des positions de fusee et ecartait le vrai perso (0.48-0.76) ; la
+          rescousse template « sauvait » des fusees (le sanity brique passe la
+          flamme r-g~80). D'ou « il detecte toujours la fusee ».
+        - Tete = marron sourd RGB(132,108,96) r-g~24-29 g-b~3-12, conservee dans
+          TOUS les etats, y compris « en casse » ou le corps devient rouge fonce
+          (120,40,36, r<128 => invisible au masque brique). Mesure 47 frames s50 :
+          46 tetes+corps brique appariees, 17 tetes+corps sombre (persos sombres
+          recupperes = l'amelioration cle).
+        - Confusionneurs eloignes : sprite fusee r-g 118-168, flamme r-g~80,
+          corps brique r-g 78-99, dalles grises/tan froides. Seule dalle marron
+          (129,105,99 r-g=24) meme couleur => exclue par la TAILLE (tete <=28px,
+          dalle >=35px).
+        - La flamme/la fusee n'ont PAS de tete marron => presence d'une tete =
+          confirmation perso (remplace l'arbitre template).
+
+        Candidats : corps brique (perso franc) + tetes marron (tous persos).
+        Corps CONFIRME = tete 5..50px au-dessus, |dx|<22. Selection :
+        1) corps confirme le plus proche de l'ancre (fenetre ±140/±220) ;
+        2) sinon tete orpheline (perso sombre) la plus proche (fenetre stricte
+           ±90/±150 — l'ancre peut porter sur le corps, ~25px sous la tete) ;
+        3) sinon corps NON confirme le plus proche (tete eclatée/non vue) ;
+        4) sinon None. 1ere detection (ancre nulle) : plus gros corps confirme
+        (spawn franc), sinon plus gros corps nu, sinon None — pas d'acquisition
+        par tete orpheline sans ancre (impossible de trancher tete vs fragment
+        de dalle)."""
         h, w = img.shape[:2]
         y0, y1 = 165, 885
         x0 = 15
@@ -313,9 +522,9 @@ class TowerBot:
         g = sub[:, :, 1].astype(np.int16)
         r = sub[:, :, 2].astype(np.int16)
 
-        def blobs(rmin, rmax, rg, rgmax, rb, bmax, amin, amax, wmin, wmax, hmin, hmax):
-            m = (((r > rmin) & (r < rmax) & (r - g > rg) & (r - g < rgmax) & (r - b > rb) & (b < bmax)).astype(np.uint8)) * 255
-            n, _l, st, cent = cv2.connectedComponentsWithStats(m, 8)
+        def blobs(mask, amin, amax, wmin, wmax, hmin, hmax):
+            n, _l, st, cent = cv2.connectedComponentsWithStats(
+                (mask.astype(np.uint8)) * 255, 8)
             out = []
             for i in range(1, n):
                 x, y, ww, hh, area = st[i]
@@ -323,109 +532,75 @@ class TowerBot:
                     out.append((x0 + cent[i][0], y0 + cent[i][1], int(area)))
             return out
 
-        # Le perso (« bonhomme rouge a la lance ») change de couleur selon l'animation
-        # (confirme par frames live 2026-12-16) : FRAC en l'air/etire (RGB ~184,96,78,
-        # 36x45), SOMBRE accroupi/atterrissage (~133,55,51, 32x18). UN SEUL masque
-        # couvre les deux et ecarte les confusionneurs :
-        #   r>128  ecarte les decors rouges SOMBRES (120,24,24) ;
-        #   r<225  ecarte la fleur ROSE (240,128,128) ;
-        #   b<115  ecarte la fleur (b=128) ;
-        #   r-g>40  ecarte les plateformes tan (138,110,104, r-g=28) ;
-        #   r-g<110 ecarte le BOOSTER rouge (fusee, sprite 216,48,24 => r-g=168)
-        #     ET son nez in-game (184,66,69 => r-g=118 : verrouillage observe en
-        #     live s22-s25 = saut de suivi 326->451px = flips fantomes « bord »).
-        #     Perso mesure : r-g 78-99 -> 110 laisse 11px de marge.
-        # (Plus de duo strict+permissif : le permissif exigeait last_cx -> deadlock
-        #  au demarrage du run -> « ne detecte plus rien ».)
-        cands = blobs(128, 225, 40, 110, 45, 115, 120, 3500, 14, 90, 12, 110)
+        # Corps brique (perso franc) : masque strict historique (r>128 ecarte les
+        # decors rouges sombres, r-g<110 ecarte sprite fusee 118+ et nez 118,
+        # b<115 ecarte la fleur rose, r-g>40 ecarte les dalles tan).
+        body_m = ((r > 128) & (r < 225) & (r - g > 40) & (r - g < 110)
+                  & (r - b > 45) & (b < 115))
+        bodies = blobs(body_m, 120, 3500, 14, 90, 12, 110)
+        # Tete marron : ranges ETROIT mesures sur les 47 frames s50 (meilleur
+        # rapport appariees/orphelines vs range elargi : 46/88 vs 42/123).
+        head_m = ((r > 108) & (r < 148) & (g > 80) & (g < 122)
+                  & (b > 74) & (b < 114) & (r - g > 16) & (r - g < 33)
+                  & (g - b > -2) & (g - b < 12))
+        heads = blobs(head_m, 20, 350, 4, 28, 4, 28)
 
-        if not cands:
-            # [FIX TEMPLATE PERSO 2026-12-17] Masque couleur aveugle (ex : etat
-            # accroupi sombre r~100 < seuil 128) -> rescousse par template
-            # apparence (user 2026-12-17 : crops perso etire + accroupi).
-            return self._tpl_rescue(img)
+        def paired(hd):
+            return any(abs(bx - hd[0]) < 22 and 5 <= by - hd[1] <= 50
+                       for bx, by, _ in bodies)
+
+        conf = [bd for bd in bodies
+                if any(abs(hx - bd[0]) < 22 and 5 <= bd[1] - hy <= 50
+                       for hx, hy, _ in heads)]
+
+        def dist(c):
+            return abs(c[0] - self.last_cx) + abs(c[1] - self.last_cy)
+
+        def near_window(c, dx, dy):
+            return abs(c[0] - self.last_cx) < dx and abs(c[1] - self.last_cy) < dy
+
         if self.last_cx is None or self.last_cy is None:
-            # 1ere detection (nouveau run) : on prend le plus gros blob (= le perso
-            # franc etire, plus gros que l'accroupi sombre).
-            cands.sort(key=lambda c: -c[2])
-            return (round(cands[0][0]), round(cands[0][1]), cands[0][2])
-        # Continuite : blob le plus proche de la derniere position (fenetre near).
-        # PLUS de fallback « elargi » : il verrouillait un decor lointain -> faux
-        # sauts -> chute dans le vide COTE. Si rien de proche => « perdu ».
-        near = [c for c in cands
-                if abs(c[0] - self.last_cx) < 140 and abs(c[1] - self.last_cy) < 220]
-        if near:
-            near.sort(key=lambda c: abs(c[0] - self.last_cx) + abs(c[1] - self.last_cy))
-            return (round(near[0][0]), round(near[0][1]), near[0][2])
+            # 1ere detection (nouveau run / re-acquisition) : spawn franc.
+            pool = conf if conf else bodies
+            if not pool:
+                return None
+            pool.sort(key=lambda c: -c[2])
+            return (round(pool[0][0]), round(pool[0][1]), pool[0][2])
+
+        # 1) corps confirms (tete vue) : le plus proche de l'ancre.
+        near_c = [c for c in conf if near_window(c, 140, 220)]
+        if near_c:
+            near_c.sort(key=dist)
+            return (round(near_c[0][0]), round(near_c[0][1]), near_c[0][2])
+        # 2) tetes orphelines = persos sombres « en casse » (corps r<128 invisible)
+        #    OU fragments de decor. Fenetre stricte : l'ancre est fraiche, le perso
+        #    bouge peu par frame ; une tete loin de l'ancre = decor, pas le perso.
+        near_h = [hd for hd in heads
+                  if not paired(hd) and near_window(hd, 90, 150)]
+        if near_h:
+            near_h.sort(key=dist)
+            t_now = time.time()
+            if t_now - self._last_head_log > 3.0:
+                self._last_head_log = t_now
+                self.log(f"  suivi tete seule (perso sombre) : "
+                         f"({near_h[0][0]:.0f},{near_h[0][1]:.0f}) aire={near_h[0][2]}")
+            return (round(near_h[0][0]), round(near_h[0][1]), near_h[0][2])
+        # 3) corps non confirms (tete eclatée/non vue, e.g. reflets clairs) :
+        #    on suit le plus proche — comportement v2 (s47 : 55.2, meilleur score).
+        near_b = [c for c in bodies if not any(
+                      abs(c[0] - bx) < 22 and 5 <= c[1] - by <= 50
+                      for bx, by, _ in heads) and near_window(c, 140, 220)]
+        if near_b:
+            near_b.sort(key=dist)
+            t_now = time.time()
+            if t_now - self._last_head_log > 3.0:
+                self._last_head_log = t_now
+                self.log(f"  suivi corps sans tete : ({near_b[0][0]:.0f},"
+                         f"{near_b[0][1]:.0f}) aire={near_b[0][2]}")
+            return (round(near_b[0][0]), round(near_b[0][1]), near_b[0][2])
+        # 4) rien de plausible pres de l'ancre => perdu (pas de verrouillage
+        #    d'un decor/une fusee lointaine).
         return None
-
-    def _tpl_rescue(self, img):
-        """[FIX TEMPLATE PERSO 2026-12-17] Rescousse quand le masque couleur STRICT
-        ne trouve RIEN (cands vide).
-
-        Templates perso fournis par l'utilisateur (refs/templates_tower/perso_etire.png
-        22x44 + perso_accroupi.png 22x12, echelle native, crops jeux non-pause) ->
-        matchTemplate RESTREINT a la ROI de jeu. Cas valide (frames s37 play_002) :
-        etat accroupi sombre (RGB~(100,44,66), r < seuil 128) = masque aveugle,
-        template 0.91 a la bonne position.
-
-        NE remplace JAMAIS la detection couleur (appelee uniquement si cands vide) :
-        des « doubles paires » perso+fusee apparaissent dans certain frames
-        (play_003 : 2 paires identiques a ~120px d'echart = trainees de boost ?) —
-        la continuite couleur/arbitre deja, le template seul risquerait de verrouiller
-        la mauvaise copie.
-
-        Anti-faux-positifs (v2 apres echec v1 : garde centree 24x24 trop etroite,
-        le centre du match est defcale de ~13px du blob) :
-        - score >= 0.82 (vrais matchs 0.83-0.92 dont play_026 accroupi 0.826 et
-          play_034 0.923 ; MEILLEUR non-perso observe sur 42 frames = 0.735 ;
-          leurre barre 0.70-0.72 hors ROI ; scatter 0.5-0.6) ;
-        - sanity par COMPTE : >= 60 pixels « brique relachee » (r>90, r-g 35-115,
-          b<135) dans la fenetre de match elargie de 8px -> ecarte la fusee
-          (r-g 118-168) et le scatter de fond ;
-        - position finale = CENTROIDE des pixels brique relachees de la fenetre
-          (plus juste que le centre du match, defcale de ~13px)."""
-        tpls = [t for t in (self.tpl.get("perso_etire"), self.tpl.get("perso_accroupi"))
-                if t is not None]
-        if not tpls:
-            return None
-        y0, y1 = 165, 885
-        x0 = 15
-        sub = img[y0:y1, x0:img.shape[1] - 15]
-        gray = cv2.cvtColor(sub, cv2.COLOR_BGR2GRAY)
-        best_s, best_win = 0.0, None   # (score, (loc_x, loc_y, tw, th))
-        for t in tpls:
-            for s in SCALES:
-                tw, th = int(t.shape[1] * s), int(t.shape[0] * s)
-                if tw < 8 or th < 8 or tw >= gray.shape[1] or th >= gray.shape[0]:
-                    continue
-                tt = cv2.resize(t, (tw, th))
-                res = cv2.matchTemplate(gray, tt, cv2.TM_CCOEFF_NORMED)
-                _mn, mx, _ml, loc = cv2.minMaxLoc(res)
-                if mx > best_s:
-                    best_s, best_win = float(mx), (loc[0], loc[1], tw, th)
-        if best_s < 0.82 or best_win is None:
-            return None
-        lx, ly, tw, th = best_win
-        # fenetre elargie de 8px (bornee ROI)
-        ex0, ey0 = max(0, lx - 8), max(0, ly - 8)
-        ex1, ey1 = min(sub.shape[1], lx + tw + 8), min(sub.shape[0], ly + th + 8)
-        zone = img[y0 + ey0:y0 + ey1, x0 + ex0:x0 + ex1]
-        b, g, r = [zone[:, :, i].astype(np.int16) for i in range(3)]
-        brick = (r > 90) & (r - g > 35) & (r - g < 115) & (b < 135)
-        n_brick = int(brick.sum())
-        if n_brick < 60:
-            return None   # sanity echouee : pas un perso (fusee, decor, UI)
-        # centroide des pixels brique = position snapped du perso
-        ys, xs = np.where(brick)
-        cx = int(xs.mean()) + x0 + ex0
-        cy = int(ys.mean()) + y0 + ey0
-        t_now = time.time()
-        if t_now - self._last_tpl_log > 3.0:
-            self._last_tpl_log = t_now
-            self.log(f"  rescue template perso : score={best_s:.2f} -> ({cx},{cy}) "
-                     f"({n_brick} px brique)")
-        return (cx, cy, n_brick)
 
     def _jump_accept(self, x):
         """[FIX v3 s38] Saut de position ACCEPTE (ancre perimee apres frame(s)
@@ -481,6 +656,7 @@ class TowerBot:
         fige = False
         if fresh:
             self._lost = 0
+            self._last_seen_t = now    # repère temporel « perdu » (indép. du fps)
             self._perdu_done = False   # re-detecte : on peut re-flipper a l'aveugle plus tard
             x, y = char[0], char[1]
             # Blob FIGE : (x,y) identiques sur >= 8 frames (~2.5 s) => ce n'est PAS
@@ -490,14 +666,23 @@ class TowerBot:
             # re-acquisition forcee toutes les 16 frames (plus gros blob).
             if x == self._static_x and y == self._static_y:
                 self._static_n += 1
+                if self._static_n == 1:
+                    self._static_t0 = now   # début du gel
             else:
                 self._static_n = 0
             self._static_x, self._static_y = x, y
-            fige = self._static_n >= 8
+            # [FPS-INDEP 2026-12-17] figé = gel >= 1.3 s (équivalent des 8 frames
+            # à 6 fps) et NON >= 8 frames : sans ça, monter les fps rendrait ce
+            # détecteur hypersensible (faux « objet statique » sur un perso brièvement
+            # immobile). Le perso auto-saute => y oscille => (x,y) change à chaque frame.
+            fige = self._static_n >= 1 and (now - self._static_t0) >= 1.3
             reacq = fige and (self._static_n % 16 == 0)
-            if fige and self._static_n == 8:
-                self.log(f"  blob figé en ({x},{y}) >= 8 frames : objet statique "
+            if fige and not self._fige_logged:
+                self._fige_logged = True
+                self.log(f"  blob figé en ({x},{y}) >= 1.3s : objet statique "
                          f"(pas le perso) -> flips coupes + re-acquisition")
+            elif not fige:
+                self._fige_logged = False
             teleport = False
             if reacq:
                 self.last_cx = None          # force le plus-gros-blob au frame suivant
@@ -581,6 +766,13 @@ class TowerBot:
         EDGE = 165
 
         plats = self.detect_platforms(img)
+        # [FPS s54] detect_boosts coute 6.3 ms/frame (3 masques pleine res) ; les
+        # boosts bougent peu en 250 ms (trampoline/banane statiques, fusee ~15px)
+        # et la cible a deja une hysteresis de 0.6 s -> 1 frame sur 2 suffit.
+        self._boost_f += 1
+        if self._boost_f % 2 == 1:
+            self._boost_cache = self.detect_boosts(img)
+        boosts = self._boost_cache       # [BOOSTS 2026-12-17] voir detect_boosts
 
         # --- le perso est-il au-dessus d'une plateforme (sa colonne) ? ---
         # une plateforme couvre sa colonne si son centre est a +/- (largeur/2 + tol)
@@ -592,10 +784,22 @@ class TowerBot:
             # User 2026-12-17 : la colonne « couverte » et la plateforme la plus
             # proche ne comptent QUE si c'est du GRIS (atterrir sur du marron
             # = casse, sur un bonus = chanceux mais pas fiable).
+            # [BOOSTS] le trampoline compte comme surface couverte (rebond
+            # automatique = ne surtout pas paniquer en mode « trou ») ; banane
+            # (objet au sol) et fusee (mobile) ne comptent pas.
             for cx, py, w, kind in plats:
                 if kind != "gray":
                     continue
                 if cy - 120 <= py <= cy + 340:          # bande ou il pourrait atterrir
+                    d = abs(cx - x)
+                    if d < best_d:
+                        best_d, near_plat = d, cx
+                    if d <= w / 2 + 26:
+                        col_ok = True
+            for cx, py, w, kind in boosts:
+                if kind != "trampoline":
+                    continue
+                if cy - 120 <= py <= cy + 340:
                     d = abs(cx - x)
                     if d < best_d:
                         best_d, near_plat = d, cx
@@ -608,11 +812,15 @@ class TowerBot:
         # et le perso flippe en zigzag -> il finit dans le vide (bug observe en live).
         if x is not None and now >= self._target_hold:
             cands = []
+            # [PICS 2026-12-17] rangées de pointes (kind='pike') : une dalle
+            # grise SOUS une rangée de pointes = atterrir dessus oblige à
+            # traverser les pics -> pénalité forte (mieux : sauter par-dessus).
+            pikes = [(pcx, ppy, pw) for pcx, ppy, pw, pk in plats if pk == "pike"]
             for cx, py, w, kind in plats:
                 if kind != "gray":
                     # User 2026-12-17 : on vise UNIQUEMENT les dalles grises.
-                    # brown = casse (ne jamais viser) ; other (trampoline/fusee/
-                    # decor) = bonus opportunistes, jamais vises a la place du gris.
+                    # brown = casse (ne jamais viser) ; pike = pics (ne jamais
+                    # viser) ; other (decor) = jamais vise a la place du gris.
                     continue
                 # [REVERT 2026-12-16] exclusion des plateformes de la zone de bord (cx<EDGE) :
                 # la regle n'a jamais ete testee en conditions reelles (session s21 invalide :
@@ -623,10 +831,38 @@ class TowerBot:
                     # (le centre est sur ; les bords = vide/mort). Demande utilisateur.
                     center_pen = 0.45 * abs(cx - W / 2)   # recentrage fort (morts dans les
                     # coins bas-gauche/droit observees : le perso y derape puis tombe)
-                    cands.append((dy + 0.6 * abs(cx - x) + center_pen, cx))
+                    spike_pen = 0.0
+                    for pcx, ppy, pw in pikes:
+                        # pointes AU-DESSUS de la dalle (py plus grand = plus bas)
+                        # et proche en hauteur (<90px) et en colonne (<pw/2+25)
+                        if (ppy < py - 10 and py - ppy < 90
+                                and abs(pcx - cx) < pw / 2 + 25):
+                            spike_pen = 80.0
+                            break
+                    cands.append((dy + 0.6 * abs(cx - x) + center_pen
+                                  + spike_pen, cx, "gris"))
+            # [BOOSTS 2026-12-17 — user : « trampoline, fusee et banane en tant que
+            # cible »] memes fenetre/cout que le gris, avec bonus de priorite :
+            # trampoline 60 (rebond puissant, statique = fiable), fusee 30 (mobile :
+            # on vise sa position, la collecte se fait au contact), banane 15 (objet
+            # au sol, collecte au passage). Un gris equivalente reste choisi si le
+            # boost est trop loin/derive — l'hysteresis 0.6s evite le zigzag.
+            BOOST_PRIOR = {"trampoline": 60.0, "fusee": 30.0, "banane": 15.0}
+            for cx, py, w, kind in boosts:
+                dy = cy - py
+                if 10 <= dy <= 230 and abs(cx - x) <= 200:
+                    center_pen = 0.45 * abs(cx - W / 2)
+                    cands.append((dy + 0.6 * abs(cx - x) + center_pen
+                                  - BOOST_PRIOR[kind], cx, kind))
             if cands:
                 cands.sort()
                 self.target_x = min(max(cands[0][1], EDGE), W - EDGE)
+                # [DIAG s53] la cible est un boost : log throttled pour corréler
+                # avec les morts (chasse fusee = cible mobile ratee ?)
+                if cands[0][2] != "gris" and now - self._last_target_log > 3.0:
+                    self._last_target_log = now
+                    self.log(f"  cible boost : {cands[0][2]}@{cands[0][1]:.0f} "
+                             f"cout={cands[0][0]:.0f} ({len(cands)} cands)")
                 self._target_hold = now + 0.6
 
         # --- décision de flip (priorite : bords > bloque > trou > eloigne) ---
@@ -667,13 +903,26 @@ class TowerBot:
             # (427->438->451->468->481). Verrou : apres un flip bord, un 2e flip du meme
             # cote attend que le perso ait avance d'au moins 40px vers le centre
             # (preuve que le toggle a pris effet) OU 2.5s (timeout : clic rate/bloque).
+            # [FIX MUR DE MORT 2026-12-17 — user : « si le perso est perdu c'est
+            # trop tard, il faut que quand il arrive au bord il revienne au centre
+            # seulement »]. Le verrou anti-cancel Bloquait le sauvetage legitime :
+            # pattern des 8 morts mur droit (s41) = perso colle au mur (vx~0, n'avance
+            # pas de 40px vers le centre) -> le verrou D/G refuse le 2e flip « bord »
+            # -> il reste au bord -> detection perdue -> flip « perdu » a l'aveugle
+            # (trop tard) -> mort. Dans la ZONE DE MORT (x<135 / x>W-135) on NE
+            # bloque JAMAIS le retour au centre : un re-flip « bord » est un RETRY
+            # (le precedents clic a rate ou le perso est fige), pas un cancel. Le
+            # cooldown 0.80 s evite toujours la mitraillette.
+            death_zone = (x < 135) or (x > W - 135)
             if self._flip_lock_side == "G":
-                if left_bad and not (x >= self._flip_lock_x + 40
-                                     or now - self._flip_lock_t > 2.5):
+                if left_bad and not death_zone and not (
+                        x >= self._flip_lock_x + 40
+                        or now - self._flip_lock_t > 2.5):
                     left_bad = False
             elif self._flip_lock_side == "D":
-                if right_bad and not (x <= self._flip_lock_x - 40
-                                      or now - self._flip_lock_t > 2.5):
+                if right_bad and not death_zone and not (
+                        x <= self._flip_lock_x - 40
+                        or now - self._flip_lock_t > 2.5):
                     right_bad = False
             edge = left_bad or right_bad
             stuck = self._stuck >= 6                    # vu mais horizontal fige
@@ -723,7 +972,10 @@ class TowerBot:
             elif away and abs(dx_t) > 55 and not blocked:
                 want, why, cd = True, "eloigne", 0.80
         elif ((not fresh) and self.target_x is not None and not self._perdu_done
-                and 5 <= self._lost <= 9):
+                and 0.8 <= (now - self._last_seen_t) <= 1.5):
+            # [FPS-INDEP 2026-12-17] fenetre « perdu » en SECONDES (0.8-1.5 s =
+            # l'equivalent des 5-9 frames à 6 fps) et non en frames : le flip a
+            # l'aveugle part au meme moment de la perte, quel que soit le fps.
             # perso perdu (occlusion) : UN SEUL flip a l'aveugle, tot et court,
             # puis on attend de le revoir — les clics a l'aveugle le renvoyaient
             # dans le vide. (Demande utilisateur : reduire 'perdu'.)
@@ -773,7 +1025,7 @@ class TowerBot:
             tgt = "-" if self.target_x is None else f"{self.target_x:.0f}"
             npl = "-" if near_plat is None else f"{near_plat:.0f}"
             per = "-" if x is None else f"({x:.0f},{cy})"
-            self.log(f"  dbg plats={len(plats)} cible={tgt} perso={per} vx={self.vx:+.1f} "
+            self.log(f"  dbg plats={len(plats)} boosts={len(boosts)} cible={tgt} perso={per} vx={self.vx:+.1f} "
                      f"col={'OK' if col_ok else 'TROU'} plus_proche={npl} "
                      f"stuck={self._stuck} lost={self._lost} ag={'1' if ag else '0'}"
                      + (" tr=1" if fine else ""))
@@ -782,13 +1034,14 @@ class TowerBot:
 
     # ----------------------------------------------------------------- loop
     def run(self):
+        self._t_run = time.time()
         self.log(f"demarrage bot tower (templates={sorted(self.tpl) or 'AUCUN'}, "
-                 f"no_input={self.no_input})")
+                 f"no_input={self.no_input}, max_minutes={self.max_minutes or 'illimite'})")
         if not self.tpl:
             self.log("refs/templates_tower/ vide : lancer la calibration "
                      "(python tools/tower_calib.py shot title) puis recadrer les templates.")
         self.note = ""
-        while not self.stopped():
+        while not self.stopped() and not self._time_up():
             img = capture()
             if img is None:
                 time.sleep(0.5)
@@ -851,14 +1104,65 @@ class TowerBot:
                              "passive (plus de clic a l'aveugle)")
                 time.sleep(4.0 if self._fallback_n >= 4 else 1.2)
             elif phase == "playing":
+                # [TRANSITION 2026-12-17] voir _is_black_transition : suspendre
+                # le jeu pendant les fades noirs (pas de play_step => pas de
+                # PERDU fantome ni de flip aveugle). Fade >= 2 s = entre deux
+                # runs => reset_play() au retour (ancre fraiche pour le nouveau
+                # perso).
+                if self._is_black_transition(img):
+                    self.note = "Transition (ecran noir)"
+                    if self._trans_t0 == 0.0:
+                        self._trans_t0 = time.time()
+                    if time.time() - self._last_trans_log > 3.0:
+                        self._last_trans_log = time.time()
+                        self.log("  ecran noir : transition entre runs "
+                                 "(jeu suspendu, pas de PERDU compte)")
+                    time.sleep(0.25)
+                    continue
+                if self._trans_t0 != 0.0:
+                    el_t = time.time() - self._trans_t0
+                    self._trans_t0 = 0.0
+                    if el_t >= 2.0:
+                        self.log(f"  transition terminee ({el_t:.0f}s) -> "
+                                 f"nouveau run (ancre reinitialisee)")
+                        self.reset_play()
                 self.note = "En jeu"
                 self._score_done = False
+                # [FPS 2026-12-17] compteur reel : log fps + proc moyen toutes les
+                # 10 s de jeu (sinon le fps reste une estimation).
+                t_f0 = time.perf_counter()
                 self.play_step(img)
-                time.sleep(0.12)
+                t_f1 = time.perf_counter()
+                self._fps_n += 1
+                self._fps_proc += (t_f1 - t_f0)
+                now_f = time.time()
+                if self._fps_log_t == 0.0:
+                    self._fps_log_t = now_f   # demarre la fenetre au 1er frame de jeu
+                elif now_f - self._fps_log_t >= 10.0:
+                    el = now_f - self._fps_log_t
+                    self.log(f"  fps jeu: {self._fps_n / el:.1f} "
+                             f"({self._fps_n} frames / {el:.0f}s, "
+                             f"play_step moy {self._fps_proc / max(1, self._fps_n) * 1000:.0f} ms)")
+                    self._fps_n = 0
+                    self._fps_proc = 0.0
+                    self._fps_log_t = now_f
+                # [FPS 2026-12-17] 0.12 -> 0.04 -> 0.02 : avec detect() passe de
+                # 75.7 a 6.1 ms (passe coarse demi-reso) et detect_platforms en ROI
+                # (17.5 -> 12.7 ms), le proc/frame est ~39 ms + capture ~20 ms ; le
+                # sleep devient le 1er poste -> 0.02 donne ~12 fps (vs 4.5 reels en
+                # s44). Le perso bouge ~3x moins entre 2 frames => la continuite
+                # ±45px suit sans rejection. Les compteurs critiques (fige, perdu)
+                # sont en SECONDES (indep. du fps) ; cooldowns clics en secondes.
+                time.sleep(0.02)
             else:
                 self.note = "Ecran inconnu (templates manquants ?)"
                 time.sleep(2.0)
-            self.save_state()
+            # [FPS 2026-12-17] save_state throttlee a 1 Hz : 2 ecritures fichier
+            # par frame (~2-6 ms a 12 fps) pour rien — la GUI lit bot2_state.json
+            # (champ rev) : une mise a jour par seconde suffit amplement.
+            if time.time() - self._last_save > 1.0:
+                self._last_save = time.time()
+                self.save_state()
         self.phase = "stopped"
         self.note = "Arrete par l'utilisateur"
         self.save_state()
@@ -869,8 +1173,10 @@ def main():
     ap = argparse.ArgumentParser(description="Bot minijeu Gravissez la Tour")
     ap.add_argument("--no-input", action="store_true",
                     help="n'envoie aucune entree (observation seule)")
+    ap.add_argument("--max-minutes", type=float, default=0.0,
+                    help="auto-stop interne apres N minutes (0 = illimite)")
     args = ap.parse_args()
-    TowerBot(no_input=args.no_input).run()
+    TowerBot(no_input=args.no_input, max_minutes=args.max_minutes).run()
     return 0
 
 
