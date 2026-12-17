@@ -333,13 +333,16 @@ class TowerBot:
         """Plateformes = dalles claires desaturees (V>110, S<70), forme large/plate.
         Retourne [(centre_x, centre_y, largeur, kind), ...] ou kind vaut :
         - 'gray'  : marche GRISE sure (A VISER) — froid B>G>R ~(143,153,193) ;
-        - 'brown' : marche MARRON qui CASSE (A EVITER) — chaud R>G>B ~(129,105,99)
-          (weakboard ; demande utilisateur 2026-12-16).
         - 'pike'  : marche grise COUVERTE DE PICS (A EVITER) — rangée de pointes
           grises 6-14px alignées au-dessus (crop user 2026-12-17) ; atterrir dessus
           = dégâts. EXCLUSION RADICALE (user s55 : « il ne faut pas y aller ») ;
           ne compte pas comme colonne couverte.
-        - 'other' : decor (violet etc.) — jamais vise. Les boosts (trampoline,
+        - 'other' : tout le reste (dalles MARRON cassables, decor violet, ...) —
+          jamais vise. [S55b 2026-12-17, user : « enleve la dalle marron, ca pose
+          probleme, c'est pas grave »] les marron ne sont plus classes 'brown' :
+          leur teinte RGB(129,105,99) est quasi identique a la TETE du perso
+          RGB(132,108,96) -> risque de verrouiller le perso (ou sa tete) comme
+          dalle. Ils deviennent du decor inoffensif. Les boosts (trampoline,
           fusee, banane) sont détectes a part par detect_boosts() et VISES.
         Discriminant = ordre des canaux : sol = froid (B max), marron = chaud (R max).
         [PETITES 2026-12-17] wmin 35 -> 15 : les micro-plateformes (crop user :
@@ -411,14 +414,13 @@ class TowerBot:
             # Classification STRICTE (user 2026-12-17) : on ne vise QUE les
             # dalles grises froides (palette board : B>G>R, B-R modere,
             # RGB ~(143,153,193) + reflet (191,199,225)).
-            # - 'brown' : chaud R max (R>G, R>B+15) -> CASSE, a eviter ;
+            # [S55b] branche 'brown' SUPPRIMEE (user : « enleve la dalle marron ») :
+            # teinte quasi identique a la tete du perso -> les dalles marron
+            # tombent en 'other' (decor, jamais visees).
             # - 'gray'  : froid B max, G entre B et R -> A VISER ;
-            # - 'other' : tout le reste (trampoline violet B-G>70, fusee
-            #   rouge/orange, decor) -> JAMAIS vise (les bonus = opportuns,
-            #   « trop compliqué de faire viser les bonus » — user).
-            if rr > gg and rr > bb + 15:
-                kind = "brown"
-            elif bb >= gg >= rr - 5 and 12 <= bb - rr <= 100 and bb - gg <= 70:
+            # - 'other' : tout le reste (marron cassable, trampoline violet
+            #   B-G>70, fusee rouge/orange, decor) -> JAMAIS vise.
+            if bb >= gg >= rr - 5 and 12 <= bb - rr <= 100 and bb - gg <= 70:
                 kind = "gray"
             else:
                 kind = "other"
@@ -814,17 +816,14 @@ class TowerBot:
         if x is not None and now >= self._target_hold:
             cands = []
             # [PRIO s55 — user 2026-12-17] table UNIFIEE par type (bonus > 0 =
-            # priorise, bonus < 0 = evite mais VISE en dernier recours si rien
-            # d'autre n'est dans la fenetre) :
-            #   banane +60 > trampoline +30 > fusee +15 > gris 0
-            #   > brown -10 (cassable).
-            # « other » (decor non-boost) : jamais vise.
+            # priorise) : banane +60 > trampoline +30 > fusee +15 > gris 0.
+            # [S55b] « brown » retire (user : « enleve la dalle marron ») : les
+            # dalles marron ne sont plus detectees (=> 'other', jamais visees).
             # PIQUES : EXCLUSION RADICALE (user : « -60 pour vraiment les
             # eviter, ce n'est pas un dernier recours, il ne faut pas y aller »)
             # -> jamais visees, meme seules dans la fenetre.
-            # CHANGEMENT s55 : brown n'est plus exclu radicalement — pénalisé
-            # (demande user) ; visé comme cible ultime si rien d'autre.
-            KIND_BONUS = {"gray": 0.0, "brown": -10.0,
+            # « other » (decor, marron cassable, ...) : jamais vise.
+            KIND_BONUS = {"gray": 0.0,
                           "banane": 60.0, "trampoline": 30.0, "fusee": 15.0}
             # [PICS] rangées de pointes : une dalle SOUS une rangée oblige à
             # traverser les pics pour y atterrir -> pénalité de trajectoire.
