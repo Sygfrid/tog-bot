@@ -37,6 +37,16 @@ THR = 0.70
 SETTLE = 0.80          # attente apres un appui ; le HUD peut avoir 0.2-0.4s de retard : move_verified
                        # fait une 2e lecture de grace avant de conclure que l'appui est perdu (retry).
 
+# [HUMAN 2026-12-17 — user : « on veut de l'aleatoire de partout »] Humanisation des
+# clics : position (+-CLICK_JITTER px par axe) et duree du deplacement souris tirees au
+# hasard a chaque clic — un humain ne reclique jamais le meme pixel. S'applique aux
+# DEUX branches (pyautogui admin + agent eleve). Sans risque : les cibles UI font >= 20 px.
+# NB : THR (seuil de DETECTION) volontairement PAS randomise — le jeu ne le voit jamais
+# (aucun benefit anti-detection) et un seuil fluctuant ferait flapper la detection
+# (meme screen detecte un coup, manque le coup d'apres) — decision discutee avec user.
+CLICK_JITTER = 3.0                     # px, par axe
+CLICK_MOVE_LO, CLICK_MOVE_HI = 0.08, 0.14   # s, duree du moveTo
+
 
 def jit(t: float, down: float = 0.10, up: float = 0.15) -> float:
     """Temporisation aleatoire asymetrique : t dans [t*(1-down), t*(1+up)].
@@ -171,12 +181,17 @@ class Bot:
             _agent_key(k, hold)
 
     def click(self, bx: float, by: float):
+        # [HUMAN 2026-12-17] jitter AVANT le branchement : les deux voies
+        # (pyautogui / agent eleve) recoivent la position aleatoire.
+        bx += random.uniform(-CLICK_JITTER, CLICK_JITTER)
+        by += random.uniform(-CLICK_JITTER, CLICK_JITTER)
         self._ensure_focus()
         if ADMIN:
             import pyautogui
             _, x, y, _, _ = client_origin()
-            pyautogui.moveTo(int(x + bx), int(y + by), duration=0.1)
-            time.sleep(0.05)
+            pyautogui.moveTo(int(x + bx), int(y + by),
+                             duration=random.uniform(CLICK_MOVE_LO, CLICK_MOVE_HI))
+            time.sleep(random.uniform(0.04, 0.08))
             pyautogui.click()
         else:
             _agent_click(bx, by)
