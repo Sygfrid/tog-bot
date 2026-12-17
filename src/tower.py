@@ -70,7 +70,6 @@ class TowerBot:
         self._last_click = 0.0
         self._last_restart = 0.0  # cooldown clics « redemarrer » (fix figeage s27)
         self._fallback_n = 0      # clics aveugles « sous le titre » (bornes, fix s28b)
-        self._prev = None
         self._last_diff_log = 0.0
         self._last_dbg = 0.0
         self._fps_n = 0          # frames de jeu depuis le dernier log fps
@@ -338,8 +337,10 @@ class TowerBot:
           (weakboard ; demande utilisateur 2026-12-16).
         - 'pike'  : marche grise COUVERTE DE PICS (A EVITER) — rangée de pointes
           grises 6-14px alignées au-dessus (crop user 2026-12-17) ; atterrir dessus
-          = dégâts. Jamais visée, ne compte pas comme colonne couverte.
-        - 'other' : decor (trampoline violet, fusee, ...) — jamais vise.
+          = dégâts. EXCLUSION RADICALE (user s55 : « il ne faut pas y aller ») ;
+          ne compte pas comme colonne couverte.
+        - 'other' : decor (violet etc.) — jamais vise. Les boosts (trampoline,
+          fusee, banane) sont détectes a part par detect_boosts() et VISES.
         Discriminant = ordre des canaux : sol = froid (B max), marron = chaud (R max).
         [PETITES 2026-12-17] wmin 35 -> 15 : les micro-plateformes (crop user :
         15-18px, tiers superieur plus clair) etaient ratees. Garde « haut clair »
@@ -487,8 +488,8 @@ class TowerBot:
         rien n'est de la meme couleur ». Retourne (x, y, aire) ou None.
 
         Constats (frames s50 + crops utilisateur) :
-        - refs/templates_tower/perso_etire.png = LA FUSEE, pas le perso -> plus
-          AUCUN template dans la detection. L'arbitre v2 « confirmait » (>=0.78)
+        - refs/templates_tower/_unused/perso_etire.png = LA FUSEE, pas le perso ->
+          plus AUCUN template dans la detection. L'arbitre v2 « confirmait » (>=0.78)
           des positions de fusee et ecartait le vrai perso (0.48-0.76) ; la
           rescousse template « sauvait » des fusees (le sanity brique passe la
           flamme r-g~80). D'ou « il detecte toujours la fusee ».
@@ -812,19 +813,27 @@ class TowerBot:
         # et le perso flippe en zigzag -> il finit dans le vide (bug observe en live).
         if x is not None and now >= self._target_hold:
             cands = []
-            # [PICS 2026-12-17] rangées de pointes (kind='pike') : une dalle
-            # grise SOUS une rangée de pointes = atterrir dessus oblige à
-            # traverser les pics -> pénalité forte (mieux : sauter par-dessus).
+            # [PRIO s55 — user 2026-12-17] table UNIFIEE par type (bonus > 0 =
+            # priorise, bonus < 0 = evite mais VISE en dernier recours si rien
+            # d'autre n'est dans la fenetre) :
+            #   banane +60 > trampoline +30 > fusee +15 > gris 0
+            #   > brown -10 (cassable).
+            # « other » (decor non-boost) : jamais vise.
+            # PIQUES : EXCLUSION RADICALE (user : « -60 pour vraiment les
+            # eviter, ce n'est pas un dernier recours, il ne faut pas y aller »)
+            # -> jamais visees, meme seules dans la fenetre.
+            # CHANGEMENT s55 : brown n'est plus exclu radicalement — pénalisé
+            # (demande user) ; visé comme cible ultime si rien d'autre.
+            KIND_BONUS = {"gray": 0.0, "brown": -10.0,
+                          "banane": 60.0, "trampoline": 30.0, "fusee": 15.0}
+            # [PICS] rangées de pointes : une dalle SOUS une rangée oblige à
+            # traverser les pics pour y atterrir -> pénalité de trajectoire.
             pikes = [(pcx, ppy, pw) for pcx, ppy, pw, pk in plats if pk == "pike"]
             for cx, py, w, kind in plats:
-                if kind != "gray":
-                    # User 2026-12-17 : on vise UNIQUEMENT les dalles grises.
-                    # brown = casse (ne jamais viser) ; pike = pics (ne jamais
-                    # viser) ; other (decor) = jamais vise a la place du gris.
-                    continue
-                # [REVERT 2026-12-16] exclusion des plateformes de la zone de bord (cx<EDGE) :
-                # la regle n'a jamais ete testee en conditions reelles (session s21 invalide :
-                # le jeu n'etait pas sur le minijeu -> 0 data). A re-evaluer au prochain test.
+                if kind == "pike":
+                    continue                      # pics : JAMAIS visés (user s55)
+                if kind not in KIND_BONUS:
+                    continue                      # decor : jamais vise
                 dy = cy - py                            # >0 = au-dessus du perso
                 if 10 <= dy <= 230 and abs(cx - x) <= 200:
                     # Biais CENTRE : on privilegie les plateformes proches du milieu
@@ -840,28 +849,22 @@ class TowerBot:
                             spike_pen = 80.0
                             break
                     cands.append((dy + 0.6 * abs(cx - x) + center_pen
-                                  + spike_pen, cx, "gris"))
-            # [BOOSTS 2026-12-17 — user : « trampoline, fusee et banane en tant que
-            # cible »] memes fenetre/cout que le gris, avec bonus de priorite :
-            # trampoline 60 (rebond puissant, statique = fiable), fusee 30 (mobile :
-            # on vise sa position, la collecte se fait au contact), banane 15 (objet
-            # au sol, collecte au passage). Un gris equivalente reste choisi si le
-            # boost est trop loin/derive — l'hysteresis 0.6s evite le zigzag.
-            BOOST_PRIOR = {"trampoline": 60.0, "fusee": 30.0, "banane": 15.0}
+                                  + spike_pen - KIND_BONUS[kind], cx, kind))
+            # [BOOSTS] trampoline/fusee/banane : memes fenetre/cout, bonus unifies.
             for cx, py, w, kind in boosts:
                 dy = cy - py
                 if 10 <= dy <= 230 and abs(cx - x) <= 200:
                     center_pen = 0.45 * abs(cx - W / 2)
                     cands.append((dy + 0.6 * abs(cx - x) + center_pen
-                                  - BOOST_PRIOR[kind], cx, kind))
+                                  - KIND_BONUS[kind], cx, kind))
             if cands:
                 cands.sort()
                 self.target_x = min(max(cands[0][1], EDGE), W - EDGE)
-                # [DIAG s53] la cible est un boost : log throttled pour corréler
-                # avec les morts (chasse fusee = cible mobile ratee ?)
-                if cands[0][2] != "gris" and now - self._last_target_log > 3.0:
+                # [DIAG] cible non-grise : log throttled pour corréler avec les
+                # morts (chasse fusee mobile ? dernier recours brown/pike ?)
+                if cands[0][2] != "gray" and now - self._last_target_log > 3.0:
                     self._last_target_log = now
-                    self.log(f"  cible boost : {cands[0][2]}@{cands[0][1]:.0f} "
+                    self.log(f"  cible speciale : {cands[0][2]}@{cands[0][1]:.0f} "
                              f"cout={cands[0][0]:.0f} ({len(cands)} cands)")
                 self._target_hold = now + 0.6
 
@@ -869,7 +872,7 @@ class TowerBot:
         want = False
         why = ""
         cd = 0.35
-        ag = False   # arrivee sur gris (garde flip) : voir plus bas
+        ag = False   # diagnostic : perso au-dessus d'une dalle grise (log dbg)
         if fresh and x is not None and not fige:   # fige = blob statique : aucun flip
             vx_p = max(-28.0, min(28.0, self.vx))       # clamp : filtre les glitches de
             # detection (vx erratiques +-40-50 = blob decor verrouille, PAS une vitesse
@@ -945,8 +948,9 @@ class TowerBot:
                 if abs(d) <= w / 2 + 10:   # colonne couverte : dessus / arrivee
                     ag = True
                     break
-            blocked = False  # [EXPERIENCE s28] garde desactivee (etait: ag and not stuck)
-            # pour isoler son effet : s27 (garde ON) moy 14.1 vs s22 (sans) 31.3.
+            # [NETTOYAGE 2026-12-17] `blocked` (garde « arrivee sur gris ») retire :
+            # desactivee depuis s28 (moy 14.1 avec vs 31.3 sans) — etait `False`
+            # constant, les `and not blocked` n'avaient aucun effet.
             # 2) TROU : aucune plateforme dans sa colonne -> il va tomber ;
             #    on repart vers la plateforme la plus proche s'il s'en eloigne.
             dx_np = (near_plat - x) if near_plat is not None else 0.0
@@ -957,7 +961,7 @@ class TowerBot:
             dx_t = (self.target_x - x) if self.target_x is not None else 0.0
             away = (dx_t < 0 and self.vx > 4.0) or (dx_t > 0 and self.vx < -4.0)
 
-            if edge and not blocked:
+            if edge:
                 # cooldown 0.80 (etait 0.40) : laisse le temps au toggle de prendre
                 # effet avant le prochain clic possible (anti-cancel, voir user s33)
                 want, why, cd = True, "bord", 0.80
@@ -965,11 +969,11 @@ class TowerBot:
             # bouge toujours »] Le flip « coince » reagissait a des artefacts de
             # detection (chute a x fige / re-acquisition apres occlusion), pas a un vrai
             # blocage -> flips nuisibles (5 morts precoces sur 7 en s29). Branche retiree.
-            elif trou and abs(dx_np) > 20 and not blocked:
+            elif trou and abs(dx_np) > 20:
                 # 0.60 (etait 0.20) : anti-cancel — pas de clic avant que le precedent
                 # ait pris effet (toggle) ; cf. bord plus haut
                 want, why, cd = True, "trou", 0.60
-            elif away and abs(dx_t) > 55 and not blocked:
+            elif away and abs(dx_t) > 55:
                 want, why, cd = True, "eloigne", 0.80
         elif ((not fresh) and self.target_x is not None and not self._perdu_done
                 and 0.8 <= (now - self._last_seen_t) <= 1.5):
@@ -1029,8 +1033,6 @@ class TowerBot:
                      f"col={'OK' if col_ok else 'TROU'} plus_proche={npl} "
                      f"stuck={self._stuck} lost={self._lost} ag={'1' if ag else '0'}"
                      + (" tr=1" if fine else ""))
-
-        self._prev = img.copy()
 
     # ----------------------------------------------------------------- loop
     def run(self):
