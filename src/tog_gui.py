@@ -2,10 +2,12 @@
 # -*- coding: utf-8 -*-
 """Interface graphique des bots (Tower of God: New World) — customtkinter, thème sombre.
 
-- Écran d'accueil (« menu ») : choix du bot à lancer (Sanctuaire + cartes « bientôt »).
+- Écran d'accueil (« menu ») : choix du bot à lancer (onglets Sanctuaire + Minijeux).
 - Fenêtre Sanctuaire : carte fixe retournée (murs, sol, herbes, position, itinéraire),
   temps réel via refs/bot2_state.json, boutons Lancer/Arrêter/Changer emplacement,
   clic sur une case herbe pour la basculer disponible/passée, journal du bot.
+- Fenêtre Minijeu « Gravissez la Tour ! » : lance src/tower.py, état via
+  refs/tower_state.json, arrêt via refs/stop_tower.txt (voir docs/tour.md).
 """
 from __future__ import annotations
 
