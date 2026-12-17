@@ -282,11 +282,19 @@ class App:
                                        font=("Segoe UI", 12), fg_color="#7a5a3c",
                                        hover_color="#66492f", command=self.on_reset_brown)
         self.btn_brown.grid(row=1, column=1, sticky="w", padx=(8, 0), pady=(8, 0))
+        # Force : passe --force a sanctuary.py (continuer vers les cases vertes
+        # meme si les compteurs d'objets sont pleins).
+        self.var_force = tk.BooleanVar(value=False)
+        self.chk_force = ctk.CTkCheckBox(bf, text="Force (compteurs pleins)",
+                                         variable=self.var_force, font=("Segoe UI", 11),
+                                         fg_color=BTN_GREEN, hover_color=BTN_GREEN_H)
+        self.chk_force.grid(row=1, column=2, sticky="w", padx=(8, 0), pady=(8, 0))
 
         ctk.CTkLabel(panel, justify="left", text_color=FG_DIM, font=("Segoe UI", 10),
                      text=("Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
                            "Changer emplacement : puis clic sur la carte (sol praticable)\n"
-                           "La case B (jaune) = boss (4,5), fait en dernier ; points bleus = itinéraire.")).grid(
+                           "La case B (jaune) = boss (4,5), fait en dernier ; points bleus = itinéraire.\n"
+                            "« Force » : continue vers les cases vertes meme compteurs pleins.")).grid(
             row=12, column=0, sticky="w")
 
         self.logbox = tk.Text(panel, width=58, height=11, font=("Consolas", 9),
@@ -526,7 +534,10 @@ class App:
         except Exception:
             pass
         out = open(REF / "run_gui.out", "ab")
-        self.bot_proc = subprocess.Popen([sys.executable, "-u", str(SRC / "sanctuary.py"), "--resume"],
+        args = [sys.executable, "-u", str(SRC / "sanctuary.py"), "--resume"]
+        if self.var_force.get():
+            args.append("--force")
+        self.bot_proc = subprocess.Popen(args,
                                          cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT,
                                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         self.lbl_mode.configure(text=f"Bot lancé (pid {self.bot_proc.pid}).")

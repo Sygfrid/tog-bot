@@ -197,7 +197,7 @@ class Bot2(Bot):
         if not self.is_map(img):
             img = self.ensure_map()
         self.click(448, 151)   # bouton +
-        time.sleep(1.0)
+        time.sleep(tb.jit(1.0))
         img = tb.capture()
         if not self.is_refill(img):
             self.log("  popup de recharge non detectee")
@@ -209,7 +209,7 @@ class Bot2(Bot):
         except Exception:
             pass
         self.click(466, 534)   # 'Tout' (a droite)
-        time.sleep(0.6)
+        time.sleep(tb.jit(0.6))
         img = tb.capture()
         try:
             big = cv2.resize(img[480:560, :], None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
@@ -217,7 +217,7 @@ class Bot2(Bot):
         except Exception:
             pass
         self.click(386, 674)   # Utiliser
-        time.sleep(1.5)
+        time.sleep(tb.jit(1.5))
         img = tb.capture()
         if self.is_combat_screen(img):
             self.resolve_combat(img)
@@ -228,7 +228,7 @@ class Bot2(Bot):
             f = self.match(img, "btn_fermer")
             if f[0] >= tb.THR:
                 self.click(f[1], f[2])
-                time.sleep(0.8)
+                time.sleep(tb.jit(0.8))
                 img = tb.capture()
         stam, pot = self.read_top(img)
         if stam is not None:
@@ -243,7 +243,7 @@ class Bot2(Bot):
         Retourne (img, diff, kind) ; kind in ('normal','combat','unknown')."""
         before = tb.capture()
         self.key(tb.KEYS[d])
-        time.sleep(tb.SETTLE)
+        time.sleep(tb.jit(tb.SETTLE))
         img = tb.capture()
         if self.is_quit_dialog(img):
             img = self.dismiss_quit_dialog()
@@ -297,7 +297,7 @@ class Bot2(Bot):
                 img = img2
             if nd == base:
                 # 2e lecture de grace : le HUD peut avoir 0.2-0.4s de retard sur l'appui
-                time.sleep(0.35)
+                time.sleep(tb.jit(0.35))
                 img2 = tb.capture()
                 if self.is_combat_screen(img2):
                     self.log(f"    pas {d}: combat déclenché (2e capture)")
@@ -309,7 +309,7 @@ class Bot2(Bot):
                 nd2 = self.read_dist(img2)
                 if nd2 is None or nd2 == base:
                     self.log(f"    [verif] pas {d} non effectue (diff={diff:.1f}%, dist={nd} inchangee) -> essai {attempt + 2}")
-                    time.sleep(0.15)
+                    time.sleep(tb.jit(0.15))
                     continue
                 nd = nd2
                 img = img2
@@ -318,7 +318,7 @@ class Bot2(Bot):
             stable = 0
             moved_again = False
             for k in range(6):
-                time.sleep(0.25)
+                time.sleep(tb.jit(0.25))
                 img2 = tb.capture()
                 v = self.read_dist(img2)
                 if v is None:
@@ -384,7 +384,7 @@ class Bot2(Bot):
                         nd0 = self.read_dist(tb.capture())
                         if nd0 is not None:
                             break
-                        time.sleep(0.3)
+                        time.sleep(tb.jit(0.3))
                     if nd0 is not None:
                         self.last_dist = nd0
                         ok = (nd0 == dist_boss(self.pos))
@@ -430,7 +430,7 @@ class Bot2(Bot):
                 if not ok:
                     self.log("recharge impossible - arret")
                     break
-                time.sleep(0.8)
+                time.sleep(tb.jit(0.8))
                 img = tb.capture()
             ns = self.next_step()
             if ns is None:
@@ -453,14 +453,14 @@ class Bot2(Bot):
                     self.stamina = stam
                 if cnt and (self.counters is None or len(cnt) > len(self.counters) or len(cnt) == 5):
                     self.counters = cnt
-                time.sleep(0.5)
+                time.sleep(tb.jit(0.5))
                 img = tb.capture()
                 nd = None
                 for _ in range(4):
                     nd = self.read_dist(img)
                     if nd is not None:
                         break
-                    time.sleep(0.4)
+                    time.sleep(tb.jit(0.4))
                     img = tb.capture()
                 stay_d = dist_boss(self.pos)
                 adv_d = dist_boss((nx, ny))

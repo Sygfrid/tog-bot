@@ -13,6 +13,7 @@ La logique du bot (carte fixe, BFS, boss en dernier, deplacements verifies) est 
 from __future__ import annotations
 
 import ctypes
+import random
 import re
 import sys
 import time
@@ -35,6 +36,32 @@ from focus_window import focus, get_foreground, get_foreground_hwnd  # noqa: E40
 THR = 0.70
 SETTLE = 0.80          # attente apres un appui ; le HUD peut avoir 0.2-0.4s de retard : move_verified
                        # fait une 2e lecture de grace avant de conclure que l'appui est perdu (retry).
+
+
+def jit(t: float, down: float = 0.10, up: float = 0.15) -> float:
+    """Temporisation aleatoire asymetrique : t dans [t*(1-down), t*(1+up)].
+
+    Defaut -10 % / +15 % : borne en bas (un wait trop court peut lire le HUD
+    avant sa mise a jour, retard 0.2-0.4 s), plus grande en haut (attendre un
+    peu plus ne casse rien). But : que les actions ne tombent jamais pile aux
+    memes instants. Ne PAS utiliser pour les durees fonctionnelles (hold d'une
+    touche = 1 case parcourue, cf. key()).
+    """
+    return t * (1.0 + random.uniform(-down, up))
+
+
+# Duree d'appui clavier (s) : tiree au hasard a chaque appui (user 2026-12-17).
+# Invariant prouve : appui effectif (hold + PAUSE 0.02) = 0.12s -> 1 case ;
+# 0.2s observes -> 2 cases. Bande [0.08, 0.12] => effectif [0.10, 0.14] :
+# encadre la valeur proute, tres sous le seuil des 2 cases.
+# Si « DEUX cases parcourues » / desync de distance dans les logs -> baisser HOLD_HI.
+# Si retries « pas non effectue » augmentent -> remonter HOLD_LO.
+HOLD_LO, HOLD_HI = 0.08, 0.12
+
+
+def hold_jit() -> float:
+    """Duree d'appui clavier aleatoire dans [HOLD_LO, HOLD_HI] secondes."""
+    return random.uniform(HOLD_LO, HOLD_HI)
 # Zones de recherche (x0, y0, x1, y1) des templates a position fixe dans la fenetre 558x992 :
 # cherche dans un petit ROI au lieu de toute l'image (matchTemplate ~3-10x plus rapide).
 ROIS = {
@@ -126,9 +153,14 @@ class Bot:
         fg = get_foreground_hwnd()
         if fg != h:
             focus(h)
-            time.sleep(0.15)
+            time.sleep(jit(0.15))
 
-    def key(self, k: str, hold: float = 0.10):
+    def key(self, k: str, hold: float | None = None):
+        # hold=None (defaut) : duree tiree au hasard dans la bande sure
+        # [HOLD_LO, HOLD_HI] (cf. hold_jit). Un hold explicite (touches de
+        # popup) reste fixe.
+        if hold is None:
+            hold = hold_jit()
         self._ensure_focus()
         if ADMIN:
             import pyautogui
@@ -281,7 +313,7 @@ class Bot:
         else:
             self.log("  dialogue quitter -> clic Annuler (fallback 170,596)")
             self.click(170, 596)
-        time.sleep(0.9)
+        time.sleep(jit(0.9))
         return capture()
 
     def resolve_combat(self, img=None, timeout=180):
@@ -298,14 +330,14 @@ class Bot:
                 sc, cx, cy = self.match(img, "btn_passer")
                 self.log(f"  combat: écran dialogue -> clic 'Passer' @({cx},{cy}) score={sc:.2f}")
                 self.click(cx, cy)
-                time.sleep(1.2)
+                time.sleep(jit(1.2))
                 img = None
                 continue
             if self.is_battle(img):
                 sc, cx, cy = self.match(img, "btn_resultats_rapides")
                 self.log(f"  combat: clic 'Resultats rapides' @({cx},{cy}) score={sc:.2f}")
                 self.click(cx, cy)
-                time.sleep(1.6)
+                time.sleep(jit(1.6))
                 img = None
                 continue
             if self.is_victory(img):
@@ -315,7 +347,7 @@ class Bot:
                 if sc >= 0.75:
                     self.log(f"  combat: victoire -> clic flèche retour @({cx},{cy}) score={sc:.2f}")
                     self.click(cx, cy)
-                    time.sleep(1.1)
+                    time.sleep(jit(1.1))
                     img = None
                     continue
                 p = self._save_diag(img, f"victory_variant_{n}")
@@ -338,8 +370,8 @@ class Bot:
                         h, x, y, w, hh = client_origin()
                         self.click(w / 2, hh / 2)
                     else:
-                        time.sleep(0.9)
-                time.sleep(1.3)
+                        time.sleep(jit(0.9))
+                time.sleep(jit(1.3))
                 img = None
                 if n >= 8:
                     raise RuntimeError("écran victoire bloqué (variante non gérée)")
@@ -362,13 +394,13 @@ class Bot:
                     else:
                         self.log(f"    -> popup résiste : touche '{alt}'")
                         self.key(alt, 0.12)
-                    time.sleep(1.0)
+                    time.sleep(jit(1.0))
                     img = None
                     if n >= 30:
                         raise RuntimeError("popup rencontre bloqué (30 essais)")
                     continue
                 self.click(cx, cy)
-                time.sleep(1.0)
+                time.sleep(jit(1.0))
                 img = None
                 if n >= 30:
                     raise RuntimeError("popup rencontre bloqué (30 essais)")
@@ -380,10 +412,10 @@ class Bot:
                 if sc >= THR:
                     self.log(f"  popup recharge inattendu -> Fermer @({cx},{cy})")
                     self.click(cx, cy)
-                    time.sleep(0.8)
+                    time.sleep(jit(0.8))
                     img = None
                     continue
-            time.sleep(0.45)
+            time.sleep(jit(0.45))
             img = capture()
             if self.is_map(img):
                 return True
@@ -425,7 +457,7 @@ class Bot:
                     self.log("  inconnu: clic centre")
                     h, x, y, w, hh = client_origin()
                     self.click(w / 2, hh / 2)
-            time.sleep(1.3)
+            time.sleep(jit(1.3))
             img = capture()
             if self.is_combat_screen(img):
                 self.resolve_combat(img)
