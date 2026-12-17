@@ -6,7 +6,7 @@ Deux bots d'automatisation pour le client PC de **Tower of God: New World**, ave
 | Bot | Minijeu / mode | Documentation |
 |---|---|---|
 | 🌿 **Sanctuaire** | parcours automatique des 420 cases herbes de la carte | [docs/sanctuaire.md](docs/sanctuaire.md) |
-| 🗼 **Gravissez la Tour !** | jeu de plateforme : le bot vise les plateformes et enchaîne les runs | [docs/tour.md](docs/tour.md) |
+| 🗼 **Gravissez la Tour !** | jeu de plateforme : le bot vise les plateformes et enchaîne les runs | [docs/clim_the_tower.md](docs/tour.md) |
 
 Les deux bots partagent le même socle (`src/togbase.py`) : capture de la fenêtre du jeu
 (`tog.exe`), templates OpenCV, OCR RapidOCR pour le HUD, envoi clavier/souris (en admin ou
