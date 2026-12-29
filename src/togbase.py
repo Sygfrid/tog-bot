@@ -245,7 +245,15 @@ class Bot:
         # attention : le dialogue "quitter le Sanctuaire" laisse voir le titre derrière (score 0.92)
         if self.is_quit_dialog(img):
             return False
-        return self.match(img, "marker_map_title")[0] >= 0.68
+        if self.match(img, "marker_map_title")[0] >= 0.68:
+            return True
+        # Repli (MAJ 28/12) : la banniere d'evenement peut passer sur le titre "Sanctuaire" et faire
+        # chuter le marqueur sous le seuil (observe 0.38) alors qu'on est toujours sur la carte.
+        # Les compteurs d'herbe (HUD bas, denominateurs 50/45/1/20/3) ne sont lisibles que sur la
+        # carte : s'ils sont la, c'est la carte. Evite un "ecran inconnu" factice -> clic centre ->
+        # le perso est derange -> la position suivie par deltas derive -> arret du garde-fou distance.
+        cnt = self.read_counters(img)
+        return bool(cnt) and len(cnt) >= 4
 
     def is_combat_screen(self, img):
         return self.is_battle(img) or self.is_victory(img) or self.is_encounter(img) or self.is_passer(img)

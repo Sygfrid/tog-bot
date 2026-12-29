@@ -9,7 +9,9 @@ marron, détection plateformes/bonus). Documentation utilisateur : `README.md` +
 
 - `src/tog_gui.py` : interface (menu Sanctuaire/Minijeux, cartes interactives, relance UAC).
   Sanctuaire : `refs/bot2_state.json` (champ `rev`). Minijeu : `refs/tower_state.json`.
-- `src/sanctuary.py` : logique du bot Sanctuaire — `BOSS = (4, 5)` (toujours en dernier),
+- `src/sanctuary.py` : logique du bot Sanctuaire — `BOSS` = Administrateur, **configurable**
+  (champ `boss` du state, `--boss x y`, défaut `(14, 11)` ; il change selon les patches),
+  toujours en dernier,
   `TARGETS` = 420 cases herbes (`refs/sanctuary_scenes_bycell.json`), `find_path()` = BFS,
   `move_verified()`, `refill_tout()`, `run2()` (boucle principale, option `--force`).
 - `src/tower.py` : logique du bot minijeu — `detect_char()` (suivi tête marron v3),
@@ -29,8 +31,12 @@ marron, détection plateformes/bonus). Documentation utilisateur : `README.md` +
 
 ## Invariants importants
 
-- La distance `NN M` en haut à gauche du jeu = **nombre de pas BFS** jusqu'à (4,5), pas Manhattan
-  (`sanctuary.dist_boss`). Toute position doit vérifier `dist_boss(pos) == distance lue`.
+- La distance `NN M` en haut à gauche du jeu = **nombre de pas BFS** jusqu'à l'Administrateur
+  (`BOSS`, configurable — pas Manhattan), via `sanctuary.dist_boss`. Toute position doit
+  vérifier `dist_boss(pos) == distance lue`. **Si la distance ne correspond pas, ce n'est pas
+  un bug de recherche (BFS validé 7/7 le 28/12/2026) : c'est la position du boss (elle change
+  selon les patches → `--boss x y` / champ `boss` / widget « Boss » de la GUI) ou du perso qui
+  est fausse.**
 - Le perso reste généralement sur sa case après un combat mais **peut avancer sur la case
   cible** : trancher avec la distance (`stay_d` vs `adv_d`).
 - Ne jamais casser `pyautogui` pause / focus fenêtre (`_ensure_focus`) ni les zones ROI de

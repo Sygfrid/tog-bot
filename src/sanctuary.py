@@ -52,8 +52,24 @@ def _grass_sets():
 
 GRASS = _grass_sets()
 TARGETS = set().union(*GRASS.values())   # union D1/D2/D3 (409 cases)
-BOSS = (4, 5)                            # emplacement du boss (Administrateur) : a faire EN DERNIER
 SFILE = REF / "bot2_state.json"
+# Emplacement de l'Administrateur (cible de la distance affichee par le jeu).
+# Il a bouge entre les patches ((4,5) puis (14,11) le 28/12/2026) : charge depuis
+# le champ "boss" du state, sinon BOSS_DEFAULT. A faire EN DERNIER par find_path.
+BOSS_DEFAULT = (14, 11)
+
+
+def _boss_from_state():
+    try:
+        b = json.loads(SFILE.read_text(encoding="utf-8")).get("boss")
+        if isinstance(b, (list, tuple)) and len(b) == 2:
+            return (int(b[0]), int(b[1]))
+    except Exception:
+        pass
+    return BOSS_DEFAULT
+
+
+BOSS = _boss_from_state()
 
 
 def _bfs_from(start):
@@ -70,15 +86,31 @@ def _bfs_from(start):
     return dist
 
 
-# Distance affichee par le jeu en haut a gauche ('NN M') = nombre de PAS du plus court chemin
-# (BFS sur les cases marchables) jusqu'a la case du boss (4,5). Ce n'est PAS la distance de Manhattan :
-# elles coincident en terrain degage mais different des qu'il faut contourner un mur.
-_DIST_FROM_BOSS = _bfs_from(BOSS)
+# Distance affichee en haut a gauche du jeu ('NN M') = nombre de PAS reels (BFS)
+# jusqu'a l'Administrateur (cible BOSS, configurable : state "boss" ou --boss x y).
+# Preuve 28/12/2026 au soir : avec BOSS=(14,11), le BFS collait a 7/7 des mesures
+# (rangée 49 : min 52 en x=10) ; l'ancien modele Manhattan vers (4,3) etait faux.
+# IMPORTANT : la recherche (BFS/find_path) est validee. Si une distance lue ne
+# correspond PAS, ce n'est PAS un probleme de programme : c'est la position du BOSS
+# (il bouge selon les patches) ou celle du perso qui est fausse. Les garde-fous de
+# run2 arretent le bot dans ce cas ; corriger via la GUI (« Boss » / « Changer
+# emplacement »), --boss x y, ou le champ "boss" du state.
+_DIST_CACHE = None
+
+
+def set_boss(xy):
+    """Change la cible (Administrateur) et invalide le cache BFS."""
+    global BOSS, _DIST_CACHE
+    BOSS = (int(xy[0]), int(xy[1]))
+    _DIST_CACHE = None
 
 
 def dist_boss(pos):
-    """Nombre de pas (BFS) entre pos et la case du boss = valeur lue en haut a gauche du jeu."""
-    return _DIST_FROM_BOSS.get(tuple(pos))
+    """Distance lue en haut a gauche du jeu = BFS (pas reels) jusqu'a la cible BOSS."""
+    global _DIST_CACHE
+    if _DIST_CACHE is None:
+        _DIST_CACHE = _bfs_from(BOSS)
+    return _DIST_CACHE.get(tuple(pos))
 
 
 def find_path(pos, rem):
@@ -156,6 +188,7 @@ class Bot2(Bot):
         d = {"pos": list(self.pos), "targets": [list(t) for t in sorted(self.rem)], "steps": self.steps,
              "counters": self.counters, "stamina": self.stamina, "potions": self.potions,
              "last_dist": getattr(self, "last_dist", None), "rev": getattr(self, "rev", 0),
+             "boss": list(BOSS),
              "goal": list(self.goal_cur) if getattr(self, "goal_cur", None) else None,
              "cap": list(self.cap_cur) if getattr(self, "cap_cur", None) else None}
         tmp = SFILE.with_suffix(".tmp")
@@ -348,16 +381,18 @@ class Bot2(Bot):
     def run2(self, max_steps=None, max_minutes=None, force=False):
         t0 = time.time()
         img = self.ensure_map()
-        if self.stamina is None or self.counters is None:
-            self.log("lecture HUD initiale...")
-            self.read_hud(img)
-            self.log(f"HUD: stamina={self.stamina} potions={self.potions} counters={self.counters}")
+        # Toujours (re)lire le HUD en direct : au reprise (--resume), stamina/counters
+        # viennent du state et peuvent être perimes (le jeu a rejoue entre deux lances).
+        # Ne plus se fier au state ici, sinon un "compteurs pleins" perime arrete le bot.
+        self.log("lecture HUD (live)...")
+        self.read_hud(img)
+        self.log(f"HUD: stamina={self.stamina} potions={self.potions} counters={self.counters}")
         self.last_dist = self.read_dist(img)
         self.goal_cur = None
         self.cap_cur = None
         self.log(f"distance initiale: {self.last_dist} (attendue pour pos={self.pos} : {dist_boss(self.pos)})")
         if self.last_dist is not None and self.last_dist != dist_boss(self.pos):
-            self.log(f"  ATTENTION: distance {self.last_dist} incompatible avec pos={self.pos} (attendu {dist_boss(self.pos)}) - verifie l'emplacement via la GUI")
+            self.log(f"  ATTENTION: distance {self.last_dist} incompatible avec pos={self.pos} (attendu {dist_boss(self.pos)}) - la recherche (BFS) est validee, ce n'est PAS un bug de programme : c'est la position du BOSS (il bouge selon les patches) ou du perso qui est fausse. Corrige via la GUI (« Boss » / « Changer emplacement »), --boss x y, ou le champ 'boss' du state")
             self.save2()
             self.log(f"FIN bot2: pos={self.pos} steps={self.steps} reste={len(self.rem)} counters={self.counters} stamina={self.stamina} potions={self.potions} dist={self.last_dist}")
             return
@@ -374,7 +409,11 @@ class Bot2(Bot):
                     self.rem = {tuple(t) for t in dsk.get("targets", [])}
                     if dsk.get("reset_dist"):
                         self.last_dist = None
-                    self.log(f"  [sync GUI] pos={self.pos} reste={len(self.rem)} rev={self.rev}")
+                    b = dsk.get("boss")
+                    if isinstance(b, (list, tuple)) and len(b) == 2 and tuple(int(v) for v in b) != BOSS:
+                        set_boss(b)
+                        self.log(f"  [sync GUI] nouvelle cible Administrateur : {BOSS}")
+                    self.log(f"  [sync GUI] pos={self.pos} reste={len(self.rem)} rev={self.rev} boss={BOSS}")
             except Exception:
                 pass
             if self.last_dist is None:
@@ -390,7 +429,7 @@ class Bot2(Bot):
                         ok = (nd0 == dist_boss(self.pos))
                         self.log(f"  [sync] last_dist={nd0} pour pos={self.pos} (attendu {dist_boss(self.pos)}) -> {'OK' if ok else 'INCOHERENT'}")
                         if not ok:
-                            self.log(f"  ATTENTION: position {self.pos} incompatible avec la distance {nd0} - corrige l'emplacement dans la GUI puis relance")
+                            self.log(f"  ATTENTION: position {self.pos} incompatible avec la distance {nd0} - la recherche (BFS) est validee, ce n'est PAS un bug de programme : c'est la position du BOSS (il bouge selon les patches) ou du perso qui est fausse. Corrige via la GUI (« Boss » / « Changer emplacement ») puis relance ; ou --boss x y / champ 'boss' du state")
                             self.save2()
                             self.log(f"FIN bot2: pos={self.pos} steps={self.steps} reste={len(self.rem)} counters={self.counters} stamina={self.stamina} potions={self.potions} dist={self.last_dist}")
                             return
@@ -445,7 +484,7 @@ class Bot2(Bot):
                 # l'evenement de cette case est consomme -> retire des cibles.
                 # Apres la victoire, le perso reste GENERALEMENT sur sa case, mais il peut AUSSI
                 # avancer sur la case cible (observe sur la case du boss : dist 1 -> 0).
-                # On tranche avec la distance : nombre de pas (BFS) jusqu'a la case du boss (4,5).
+                # On tranche avec la distance : nombre de pas (BFS) jusqu'a la case du boss (BOSS).
                 self.rem.discard((nx, ny))
                 stam, _ = self.read_top(img)
                 cnt = self.read_counters(img)
@@ -474,7 +513,7 @@ class Bot2(Bot):
                     self.rem.discard(self.pos)
                     self.log(f"  [combat] le perso a AVANCE sur la case cible {(nx, ny)} (dist={nd}) -> pos mise a jour")
                 else:
-                    self.log(f"  INCOHERENCE apres combat: dist lue={nd}, attendu {stay_d} (reste sur {self.pos}) ou {adv_d} (avance sur {(nx, ny)}) -> ARRET pour verifier")
+                    self.log(f"  INCOHERENCE apres combat: dist lue={nd}, attendu {stay_d} (reste sur {self.pos}) ou {adv_d} (avance sur {(nx, ny)}) -> ARRET pour verifier. La recherche (BFS) est validee : c'est la position du BOSS (il bouge selon les patches) ou du perso qui est fausse — corrige via la GUI (« Boss » / « Changer emplacement »)")
                     self.save2()
                     break
                 self.goal_cur, self.cap_cur = None, None
@@ -493,7 +532,7 @@ class Bot2(Bot):
                     self.rem.discard(self.pos)
                 exp = dist_boss(self.pos)
                 if self.last_dist is not None and self.last_dist != exp:
-                    self.log(f"  INCOHERENCE position/distance: pos={self.pos} -> distance attendue {exp}, lue {self.last_dist} -> ARRET pour verifier (corrige l'emplacement dans la GUI)")
+                    self.log(f"  INCOHERENCE position/distance: pos={self.pos} -> distance attendue {exp}, lue {self.last_dist} -> ARRET pour verifier. La recherche (BFS) est validee, ce n'est PAS un bug de programme : c'est la position du BOSS (il bouge selon les patches) ou du perso qui est fausse. Corrige via la GUI (« Boss » / « Changer emplacement ») ; ou --boss x y / champ 'boss' du state")
                     self.save2()
                     break
                 if self.steps % 25 == 0:
@@ -523,11 +562,16 @@ if __name__ == "__main__":
     ap.add_argument("--max-minutes", type=float, default=None)
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--force", action="store_true", help="continuer meme si les compteurs sont pleins (ex: aller finir la case du boss)")
+    ap.add_argument("--boss", nargs=2, type=int, default=None,
+                    help="position de l'Administrateur (x y) ; sinon champ 'boss' du state ou %s" % (BOSS_DEFAULT,))
     a = ap.parse_args()
+    if a.boss:
+        set_boss(a.boss)
     if a.selftest:
         print("grass sets:", {k: len(v) for k, v in GRASS.items()}, "union:", len(TARGETS), "walkable:", sum(1 for y in range(GH) for x in range(GW) if walk(x, y)))
         for p in [(10, 51), (13, 28)]:
             print(p, "walk", walk(*p), "grass", p in TARGETS)
+        print("BOSS (admin):", BOSS, "| dist_boss((9,48)):", dist_boss((9, 48)), "| dist_boss((10,49)):", dist_boss((10, 49)))
         sys.exit(0)
     if a.reset_state and SFILE.exists():
         SFILE.unlink()

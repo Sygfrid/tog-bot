@@ -35,7 +35,8 @@ import sanctuary as t2  # noqa: E402
 
 GW, GH = t2.GW, t2.GH
 GRASS = set(t2.TARGETS)          # cases herbes (union D1/D2/D3)
-BOSS = tuple(t2.BOSS)            # case du boss (4,5) : a faire en dernier
+BOSS = tuple(t2.BOSS)            # case de l'Administrateur (configurable : state "boss" / --boss) : a faire en dernier
+BOSS_KNOWN = [(4, 5), (14, 11)]  # emplacements de l'Administrateur deja memorises (changes selon les patches)
 WALK = {(x, y) for y in range(GH) for x in range(GW) if t2.walk(x, y)}
 CELL = 15
 MX = 16
@@ -138,8 +139,8 @@ class BotMenu:
 
         ctk.CTkLabel(inner, justify="left", text_color=FG_DIM, font=("Segoe UI", 11),
                      text=("Parcourt les 420 cases herbes de la carte fixe (BFS), règle les combats,\n"
-                           "fait le boss (4,5) en dernier, recharge l'endurance et s'arrête\n"
-                           "quand tous les compteurs sont pleins.")).pack(anchor="w", pady=(8, 10))
+                           "fait l'Administrateur (boss, position configurable) en dernier, recharge\n"
+                           "l'endurance et s'arrête quand tous les compteurs sont pleins.")).pack(anchor="w", pady=(8, 10))
 
         ctk.CTkLabel(inner, text_color=FG_ACCENT, font=("Segoe UI", 11),
                      text=sanctuary_info()).pack(anchor="w", pady=(0, 12))
@@ -291,12 +292,28 @@ class App:
                                          variable=self.var_force, font=("Segoe UI", 11),
                                          fg_color=BTN_GREEN, hover_color=BTN_GREEN_H)
         self.chk_force.grid(row=1, column=2, sticky="w", padx=(8, 0), pady=(8, 0))
+        # Deplacer le boss (Administrateur) : cible de la distance, stockee dans le state ("boss").
+        bfr = ctk.CTkFrame(bf, fg_color="transparent")
+        bfr.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ctk.CTkLabel(bfr, text="Boss :", font=("Segoe UI", 11), text_color=FG_MAIN).grid(row=0, column=0, padx=(0, 4))
+        self.var_boss = tk.StringVar()
+        self.oo_boss = ctk.CTkOptionMenu(bfr, values=(), variable=self.var_boss, width=110,
+                                         font=("Segoe UI", 11), command=self._boss_menu_pick)
+        self.oo_boss.grid(row=0, column=1, padx=(0, 6))
+        self.ent_bx = ctk.CTkEntry(bfr, width=44, font=("Segoe UI", 11), placeholder_text="x")
+        self.ent_bx.grid(row=0, column=2, padx=(0, 2))
+        self.ent_by = ctk.CTkEntry(bfr, width=44, font=("Segoe UI", 11), placeholder_text="y")
+        self.ent_by.grid(row=0, column=3, padx=(0, 6))
+        ctk.CTkButton(bfr, text="Déplacer le boss", width=130, height=28, font=("Segoe UI", 11),
+                      fg_color=BTN_GRAY, hover_color=BTN_GRAY_H, command=self.on_boss_apply).grid(row=0, column=4, padx=(0, 6))
+        self.lbl_boss = ctk.CTkLabel(bfr, text="", text_color=FG_DIM, font=("Segoe UI", 10))
+        self.lbl_boss.grid(row=0, column=5, sticky="w", padx=(6, 0))
 
         ctk.CTkLabel(panel, justify="left", text_color=FG_DIM, font=("Segoe UI", 10),
                      text=("Clic sur une case herbe : disponible (vert) <-> passée (brun)\n"
                            "Changer emplacement : puis clic sur la carte (sol praticable)\n"
-                           "La case B (jaune) = boss (4,5), fait en dernier ; points bleus = itinéraire.\n"
-                            "« Force » : continue vers les cases vertes meme compteurs pleins.")).grid(
+                           "La case B (jaune) = Administrateur (boss), fait en dernier ; déplaçable via « Boss ».\n"
+                           "« Force » : continue vers les cases vertes meme compteurs pleins.")).grid(
             row=12, column=0, sticky="w")
 
         self.logbox = tk.Text(panel, width=58, height=11, font=("Consolas", 9),
@@ -322,7 +339,10 @@ class App:
         self.st = {}
         self.pos = (10, 51)
         self.targets = set(GRASS)
+        self.boss = tuple(t2.BOSS)
+        self._last_boss = None
         self.load_state(initial=True)
+        self.refresh_boss_menu(prefill=True)
         self.redraw()
         self.update_labels()
         self.root.after(500, self.poll)
@@ -348,6 +368,13 @@ class App:
         self.st = d
         self.pos = tuple(d.get("pos", [10, 51]))
         self.targets = {tuple(t) for t in d.get("targets", [])}
+        b = d.get("boss")
+        if isinstance(b, (list, tuple)) and len(b) == 2:
+            self.boss = (int(b[0]), int(b[1]))
+        if self.boss != getattr(self, "_last_boss", None):
+            self._last_boss = self.boss
+            if hasattr(self, "oo_boss"):
+                self.refresh_boss_menu(prefill=True)
 
     def _atomic_write(self, d):
         tmp = SFILE.with_name(SFILE.name + ".gui.tmp")
@@ -408,7 +435,7 @@ class App:
         except Exception:
             pass
         # case du boss : contour jaune + lettre B
-        bx, by = MX + BOSS[0] * CELL, MY + BOSS[1] * CELL
+        bx, by = MX + self.boss[0] * CELL, MY + self.boss[1] * CELL
         c.create_rectangle(bx, by, bx + CELL - 1, by + CELL - 1, outline=C_BOSS, width=2)
         c.create_text(bx + CELL // 2, by + CELL // 2 + 1, text="B", font=("Segoe UI", 8, "bold"),
                       fill="#000000")
@@ -442,13 +469,14 @@ class App:
         if g is None:
             self.lbl_goal.configure(text="Prochaine cible : aucune")
         else:
-            tag = "   (BOSS - en dernier)" if tuple(g) == BOSS else ""
+            tag = "   (BOSS - en dernier)" if tuple(g) == self.boss else ""
             self.lbl_goal.configure(text=f"Prochaine cible : ({g[0]}, {g[1]}){tag}")
         ld = d.get("last_dist")
         if ld is not None and not d.get("reset_dist") and int(ld) != t2.dist_boss(self.pos):
             self.lbl_warn.configure(text=f"⚠ Position/distance incohérentes : D lue = {ld}, attendue ="
                                          f" {t2.dist_boss(self.pos)} pour ({self.pos[0]}, {self.pos[1]})\n"
-                                         f"→ Arrête le bot et corrige avec « Changer emplacement ».")
+                                         f"→ La recherche (BFS) est valide : ce n'est pas un bug du programme. C'est la position du BOSS\n"
+                                         f"  (elle change selon les patches) ou du perso qui est fausse → corrige via « Boss » ou « Changer emplacement ».")
         else:
             self.lbl_warn.configure(text="")
 
@@ -489,6 +517,78 @@ class App:
         self.lbl_mode.configure(text="Mode placement : clique la case où se trouve le perso."
                               if self.place_mode else "")
 
+    # ------------------------------------------------- boss (Administrateur)
+    def refresh_boss_menu(self, prefill: bool = False):
+        """Rafraichit la liste deroulante des emplacements connus et prefille x/y."""
+        opts = []
+        for b in list(BOSS_KNOWN) + [self.boss]:
+            s = f"({b[0]}, {b[1]})"
+            if s not in opts:
+                opts.append(s)
+        self.oo_boss.configure(values=opts)
+        self.var_boss.set(f"({self.boss[0]}, {self.boss[1]})")
+        if prefill:
+            self.ent_bx.delete(0, "end")
+            self.ent_bx.insert(0, str(self.boss[0]))
+            self.ent_by.delete(0, "end")
+            self.ent_by.insert(0, str(self.boss[1]))
+
+    def _boss_menu_pick(self, choice):
+        """Option choisie dans la liste : prefille les champs x/y."""
+        try:
+            xs, ys = choice.strip("()").split(",")
+            self.ent_bx.delete(0, "end")
+            self.ent_bx.insert(0, xs.strip())
+            self.ent_by.delete(0, "end")
+            self.ent_by.insert(0, ys.strip())
+        except Exception:
+            pass
+
+    def on_boss_apply(self):
+        """Change la position de l'Administrateur : ecrit dans le state ("boss", rev+1)
+        et l'applique immediatement (carte, distance attendue, itineraire)."""
+        txt_x = self.ent_bx.get().strip()
+        txt_y = self.ent_by.get().strip()
+        try:
+            if txt_x and txt_y:
+                bx, by = int(txt_x), int(txt_y)
+            else:
+                xs, ys = self.var_boss.get().strip("()").split(",")
+                bx, by = int(xs.strip()), int(ys.strip())
+        except Exception:
+            self.lbl_boss.configure(text="⚠ Entre x et y (ex : 14 et 11)", text_color="#ff9090")
+            return
+        if not (0 <= bx < GW and 0 <= by < GH) or not t2.walk(bx, by):
+            self.lbl_boss.configure(text=f"⚠ ({bx}, {by}) n'est pas du sol praticable", text_color="#ff9090")
+            return
+        # Ecrit dans le state (rev+1) pour le bot (sync live) et les prochains lancements.
+        if SFILE.exists():
+            try:
+                d = json.loads(SFILE.read_text(encoding="utf-8"))
+            except Exception:
+                self.lbl_boss.configure(text="⚠ State illisible — corrige-le avant", text_color="#ff9090")
+                return
+            if not isinstance(d, dict):
+                d = {}
+        else:
+            d = {}
+        if "pos" not in d:
+            d = {"pos": [10, 51], "targets": [list(t) for t in sorted(GRASS)], "steps": 0,
+                 "counters": None, "stamina": None, "potions": None, "last_dist": None, "rev": 1}
+        d["boss"] = [bx, by]
+        d["rev"] = int(d.get("rev", 1)) + 1
+        self._atomic_write(d)
+        t2.set_boss((bx, by))
+        self.boss = (bx, by)
+        if (bx, by) not in BOSS_KNOWN:
+            BOSS_KNOWN.append((bx, by))
+        self.refresh_boss_menu(prefill=True)
+        running = self.bot_proc is not None and self.bot_proc.poll() is None
+        self.lbl_boss.configure(text=f"✓ Boss = ({bx}, {by})" + (" (pris en compte au prochain sync)" if running else ""),
+                                text_color="#7ec87e")
+        self.redraw()
+        self.update_labels()
+
     def _set_all_grass(self, available: bool):
         """Remet toutes les cases herbes en vert (available=True) ou en marron (False)."""
         if self.bot_proc is not None and self.bot_proc.poll() is None:
@@ -498,7 +598,7 @@ class App:
             titre, phrase = "Tout en vert", "Remettre TOUTES les herbes en VERT (disponibles) ?\nLes cases passées (brunes) redeviennent des cibles du bot."
             msg = f"Toutes les herbes remises en vert ({len(GRASS)} cases)."
         else:
-            titre, phrase = "Tout en marron", "Marquer TOUTES les herbes en MARRON (passées) ?\nAucune case herbe ne sera ciblée : le bot ira directement au boss (4,5)."
+            titre, phrase = "Tout en marron", "Marquer TOUTES les herbes en MARRON (passées) ?\nAucune case herbe ne sera ciblée : le bot ira directement au boss " + str(self.boss) + "."
             msg = "Toutes les herbes marquées passées (brunes) — plus que le boss."
         if not messagebox.askyesno(titre, phrase):
             return
