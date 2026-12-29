@@ -34,7 +34,8 @@ from focus_window import focus, get_foreground, get_foreground_hwnd  # noqa: E40
 # Config
 # ----------------------------------------------------------------------------
 THR = 0.70
-SETTLE = 0.80          # attente apres un appui ; le HUD peut avoir 0.2-0.4s de retard : move_verified
+SETTLE = 1.00          # attente apres un appui ; le HUD peut avoir 0.2-0.4s de retard : move_verified
+                       # (0.80 -> 1.00 le 29/12/2026 : bot juge trop rapide, marge de securite en plus)
                        # fait une 2e lecture de grace avant de conclure que l'appui est perdu (retry).
 
 # [HUMAN 2026-12-17 — user : « on veut de l'aleatoire de partout »] Humanisation des

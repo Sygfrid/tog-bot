@@ -480,12 +480,14 @@ class Bot2(Bot):
             kind, img, diff, kk = self.move_verified(d)
             self.steps += 1
             if kind == "combat":
-                # Combat declenche en tentant d'entrer sur la case (nx,ny) (herbe/evenement) :
-                # l'evenement de cette case est consomme -> retire des cibles.
+                # Combat detecte pendant un pas : tres souvent un popup EN RETARD de la case ou
+                # le perso se trouvait deja (il reste sur place) — la case cible (nx,ny) n'a PAS
+                # ete foulee et ne doit SURTOUT PAS etre marquee comme traitee (bug constate le
+                # 29/12/2026 : 30 cases brunies a tort sur un run). On ne retire (nx,ny) des
+                # cibles que si la distance prouve que le perso a AVANCE sur elle.
                 # Apres la victoire, le perso reste GENERALEMENT sur sa case, mais il peut AUSSI
                 # avancer sur la case cible (observe sur la case du boss : dist 1 -> 0).
                 # On tranche avec la distance : nombre de pas (BFS) jusqu'a la case du boss (BOSS).
-                self.rem.discard((nx, ny))
                 stam, _ = self.read_top(img)
                 cnt = self.read_counters(img)
                 if stam is not None:
@@ -503,21 +505,29 @@ class Bot2(Bot):
                     img = tb.capture()
                 stay_d = dist_boss(self.pos)
                 adv_d = dist_boss((nx, ny))
+                cible_etat = "inconnue"
                 if nd is None:
-                    self.log(f"  [combat] distance illisible -> perso suppose reste sur place {self.pos}")
+                    self.log(f"  [combat] distance illisible -> perso suppose reste sur place {self.pos} ; case cible {(nx, ny)} laissee verte")
                 elif nd == stay_d:
                     self.last_dist = nd
+                    if adv_d == stay_d:
+                        cible_etat = "LAISSEE VERTE (AMBIGU : distances identiques, distance illuee ne prouve rien)"
+                        self.log(f"  [combat] AMBIGU stay/adv a {stay_d} : perso suppose reste sur {self.pos}, cible {(nx, ny)} laissee verte ; le garde-fou du pas suivant verifiera")
+                    else:
+                        cible_etat = "LAISSEE VERTE (non foulee)"
+                        self.log(f"  [combat] perso reste sur {self.pos} -> case cible {(nx, ny)} laissee verte (non foulee)")
                 elif nd == adv_d and adv_d != stay_d:
                     self.last_dist = nd
                     self.pos = (nx, ny)
                     self.rem.discard(self.pos)
+                    cible_etat = "nettoyee (le perso a avance sur la case)"
                     self.log(f"  [combat] le perso a AVANCE sur la case cible {(nx, ny)} (dist={nd}) -> pos mise a jour")
                 else:
                     self.log(f"  INCOHERENCE apres combat: dist lue={nd}, attendu {stay_d} (reste sur {self.pos}) ou {adv_d} (avance sur {(nx, ny)}) -> ARRET pour verifier. La recherche (BFS) est validee : c'est la position du BOSS (il bouge selon les patches) ou du perso qui est fausse — corrige via la GUI (« Boss » / « Changer emplacement »)")
                     self.save2()
                     break
                 self.goal_cur, self.cap_cur = None, None
-                self.log(f"  COMBAT termine: stamina={self.stamina} counters={self.counters} | pos={self.pos} (case cible {(nx, ny)} nettoyee) dist={self.last_dist} reste={len(self.rem)}")
+                self.log(f"  COMBAT termine: stamina={self.stamina} counters={self.counters} | pos={self.pos} (case cible {(nx, ny)} {cible_etat}) dist={self.last_dist} reste={len(self.rem)}")
                 self.log(f"step {self.steps}: {d} combat -> pos={self.pos} cap={(nx, ny)} reste={len(self.rem)} stam={self.stamina} counters={self.counters}")
                 self.save2()
                 continue
@@ -549,6 +559,7 @@ class Bot2(Bot):
                 break
             self.log(f"step {self.steps}: {d} {kind} -> pos={self.pos} cap={goal} reste={len(self.rem)} stam={self.stamina} counters={self.counters} dist={self.last_dist}")
             self.save2()
+            time.sleep(tb.jit(0.35))  # pause entre pas : rythme plus calme, laisse le jeu s'aligner
         self.save2()
         self.log(f"FIN bot2: pos={self.pos} steps={self.steps} reste={len(self.rem)} counters={self.counters} stamina={self.stamina} potions={self.potions} dist={self.last_dist}")
 
